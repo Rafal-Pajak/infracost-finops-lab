@@ -222,3 +222,30 @@ These are things a reviewer should be aware of. The repository is a lab, so some
 - **New policy:** add a rule to `policies/finops_guardrails.rego` and keep the `deny` and `allow` structure. Test both Infracost formats.
 - **New check:** add a Python class under `custom_checks/` that extends `BaseResourceCheck`, or add a YAML check for simple attribute tests.
 - **Shared code:** if the three clouds need common logic, move it into a `modules/` directory and reference it with `source`. This is not done today.
+
+## 10. End-to-End FinOps Operating Model: Shift-Left to Run-Time Allocation
+
+To govern both incremental infrastructure changes and shared multi-tenant platforms across multiple business units and geographic sites, this architecture pairs **pre-deployment guardrails** with **telemetry-driven run-time cost allocation**:
+
+### 10.1 Phase 1: Pre-Deployment (Shift-Left Governance)
+
+- **Cost estimation and Policy-as-Code:** `Infracost` evaluates Terraform plans in CI/CD, `OPA/Rego` (`policies/finops_guardrails.rego`) enforces monthly budget thresholds, and `Checkov` validates security and resilience baselines (DORA/NIS2).
+- **Tag hygiene at provisioning:** Mandatory cost allocation tags (`Environment`, `Owner`, `CostCenter`, plus `SiteID` and `ServiceTier` in multi-site workloads) are validated before resources are provisioned.
+
+### 10.2 Phase 2: Post-Deployment (FOCUS Exports and Shared Cost Allocation)
+
+Dedicated workload costs are exported natively using the **FinOps Open Cost and Usage Specification (FOCUS)** (`examples/azure-multisite-finops/main.tf`). However, shared platform services cannot be attributed via resource-level tags alone and require **consumption-based allocation**:
+
+1. **Shared cost pools and consumption metrics:**
+   - **API Management (APIM):** Gateway HTTP request volume grouped by consumer subscription or `X-Business-Unit` header.
+   - **Shared networking (Virtual WAN / ExpressRoute / Azure Firewall):** Processed data volume and network egress per spoke VNet or geographic site.
+   - **Shared compute (AKS):** Namespace and pod CPU/memory request-to-usage ratios (via `OpenCost` or `Kubecost` metrics).
+   - **Central monitoring (Log Analytics):** Daily data ingestion volume (GB) per workspace table or solution.
+
+2. **Weighted normalization and automation:**
+   - For multi-tenant platforms with asymmetric resource footprints, raw consumption metrics are normalized and combined with agreed business weights.
+   - Scheduled **Azure Functions** (authenticating via **Managed Identity**) query aggregated metrics from **Azure Monitor**, validate variance against historical baselines (flagging anomalies above predefined approval thresholds before publishing), and compute allocation splits.
+
+3. **Reporting, showback/chargeback, and auditability:**
+   - Calculated allocation percentages are joined with **FOCUS cost exports** in **Power BI** (and optionally pushed to Azure Cost Management Allocation Rules via REST API) to deliver transparent showback or chargeback across business units and regions.
+   - Historical allocation weights, baseline variances, and monthly cost reconciliations are versioned to maintain an immutable audit trail.
