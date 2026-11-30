@@ -225,27 +225,27 @@ These are things a reviewer should be aware of. The repository is a lab, so some
 
 ## 10. End-to-End FinOps Operating Model: Shift-Left to Run-Time Allocation
 
-To govern both incremental infrastructure changes and shared multi-tenant platforms across multiple business units and geographic sites, this architecture pairs **pre-deployment guardrails** with **telemetry-driven run-time cost allocation**:
+Resource tags cover dedicated workloads, while shared multi-tenant services require usage-based splitting after deployment. The operating model covers both stages:
 
-### 10.1 Phase 1: Pre-Deployment (Shift-Left Governance)
+### 10.1 Pre-Deployment (Shift-Left Governance)
 
-- **Cost estimation and Policy-as-Code:** `Infracost` evaluates Terraform plans in CI/CD, `OPA/Rego` (`policies/finops_guardrails.rego`) enforces monthly budget thresholds, and `Checkov` validates security and resilience baselines (DORA/NIS2).
-- **Tag hygiene at provisioning:** Mandatory cost allocation tags (`Environment`, `Owner`, `CostCenter`, plus `SiteID` and `ServiceTier` in multi-site workloads) are validated before resources are provisioned.
+- **Cost and policy checks:** `Infracost` prices Terraform changes in CI/CD, `OPA/Rego` (`policies/finops_guardrails.rego`) blocks resources over $80/month and projects over $150/month, and `Checkov` checks DORA/NIS2 resilience baselines.
+- **Tag validation:** Required cost tags (`Environment`, `Owner`, `CostCenter`, plus `SiteID` and `ServiceTier` for multi-site workloads) are checked before deployment.
 
-### 10.2 Phase 2: Post-Deployment (FOCUS Exports and Shared Cost Allocation)
+### 10.2 Post-Deployment (FOCUS Exports and Shared Cost Allocation)
 
-Dedicated workload costs are exported natively using the **FinOps Open Cost and Usage Specification (FOCUS)** (`examples/azure-multisite-finops/main.tf`). However, shared platform services cannot be attributed via resource-level tags alone and require **consumption-based allocation**:
+Dedicated workload costs are exported in **FOCUS** format (`examples/azure-multisite-finops/main.tf`). Shared platform services are split across business units and sites based on consumption metrics:
 
-1. **Shared cost pools and consumption metrics:**
-   - **API Management (APIM):** Gateway HTTP request volume grouped by consumer subscription or `X-Business-Unit` header.
-   - **Shared networking (Virtual WAN / ExpressRoute / Azure Firewall):** Processed data volume and network egress per spoke VNet or geographic site.
-   - **Shared compute (AKS):** Namespace and pod CPU/memory request-to-usage ratios (via `OpenCost` or `Kubecost` metrics).
-   - **Central monitoring (Log Analytics):** Daily data ingestion volume (GB) per workspace table or solution.
+1. **Shared cost pools and metrics:**
+   - **API Management (APIM):** Gateway HTTP requests per consumer subscription or `X-Business-Unit` header.
+   - **Shared networking (Virtual WAN / ExpressRoute / Azure Firewall):** Processed bytes and network egress per spoke VNet or site.
+   - **Shared compute (AKS):** Namespace and pod CPU/memory usage ratios (from `OpenCost` or `Kubecost`).
+   - **Central monitoring (Log Analytics):** Daily data ingestion (GB) per workspace table or solution.
 
-2. **Weighted normalization and automation:**
-   - For multi-tenant platforms with asymmetric resource footprints, raw consumption metrics are normalized and combined with agreed business weights.
-   - Scheduled **Azure Functions** (authenticating via **Managed Identity**) query aggregated metrics from **Azure Monitor**, validate variance against historical baselines (flagging anomalies above predefined approval thresholds before publishing), and compute allocation splits.
+2. **Normalization and automation:**
+   - Where shared platforms serve workloads with different resource profiles, raw usage metrics are normalized and combined with agreed business weights.
+   - Scheduled **Azure Functions** (using **Managed Identity**) pull aggregated metrics from **Azure Monitor**, check for unusual spikes against historical baselines before publishing, and calculate the split percentages.
 
-3. **Reporting, showback/chargeback, and auditability:**
-   - Calculated allocation percentages are joined with **FOCUS cost exports** in **Power BI** (and optionally pushed to Azure Cost Management Allocation Rules via REST API) to deliver transparent showback or chargeback across business units and regions.
-   - Historical allocation weights, baseline variances, and monthly cost reconciliations are versioned to maintain an immutable audit trail.
+3. **Reporting and reconciliation:**
+   - The split percentages are joined with **FOCUS cost exports** in **Power BI** (or written to Azure Cost Management Allocation Rules via REST API) for monthly showback/chargeback.
+   - Weight changes, spike overrides, and monthly reconciliations are logged for audit purposes.
