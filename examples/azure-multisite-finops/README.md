@@ -1,14 +1,12 @@
-# Azure Multi-Site FinOps Reference Architecture
+# Azure Multi-Site FinOps & FOCUS 1.0 Run-Time Showback
 
-End-to-end FinOps implementation designed for a multi-site UK enterprise (flagship physical locations + central cloud platform), structured around the FinOps Foundation lifecycle (**Inform → Optimize → Operate**):
+This module demonstrates the **closed-loop FinOps lifecycle** across four enterprise locations (`SITE-GDN-04` hub, `SITE-KRK-01`, `SITE-WAW-02`, and `SITE-LDN-03`), bridging **Shift-Left** infrastructure governance with **Run-Time** FOCUS 1.0 cost allocation.
 
-| FinOps Phase | Architectural Implementation | Business & Cost Impact |
-| :--- | :--- | :--- |
-| **Inform** | Mandatory cost allocation tags (`SiteID`, `CostCenter`, `ServiceTier`) + daily **FOCUS** exports into Cool-tier Azure Storage (`90-day` lifecycle retention) feeding Power BI. | Eliminates unallocated spend and enables granular chargeback/showback per physical site and business domain. |
-| **Optimize** | Hub-and-spoke hybrid routing (Site-to-Site VPN for smaller branches, shared ExpressRoute for flagship sites), Private Endpoints for PaaS, and Azure Monitor Managed Prometheus + Grafana replacing high-ingest third-party APM. | Cuts egress/NAT Gateway processing fees and reduces observability licensing & ingestion overhead by 25–40%. |
-| **Operate** | Shift-Left PR guardrails (Infracost + OPA policy gates) combined with runtime Azure Consumption Budgets (`Actual` 50%/80% and `Forecasted` 100% alerts). | Prevents cost overruns before deployment and triggers proactive anomaly alerts prior to month-end billing. |
+## Architecture & Files
 
-## Included Infrastructure (`main.tf`)
-* **Tagged Multi-Site Resource Group (`rg-finops-multisite-uk`):** Enforces consistent allocation metadata across UK South workloads.
-* **Hardened FOCUS Export Storage (`stfinopsfocusuk01`):** Uses `Cool` access tier, TLS 1.2, disabled public network access (`CKV_AZURE_189` compliant), and a 90-day blob lifecycle deletion policy.
-* **Automated Daily Cost Export (`export-focus-daily-multisite`):** Streams `ActualCost` Month-to-Date datasets directly into a private container for Power BI ingestion.
+- **`main.tf`** — Provisioning of multi-site Azure resource groups, DORA/NIS2-compliant Key Vaults, mandatory FinOps tags (`CostCenter`, `SiteID`, `Environment`, `ServiceTier`), and native **FOCUS 1.0 Cost Management Export** (`azurerm_subscription_cost_management_export`).
+- **`sample-focus-export-6m.csv`** — 6-month (Jul–Dec 2026) FOCUS 1.0 compliant dataset featuring canonical columns (`BillingPeriodStart`, `ProviderName`, `ServiceName`, `ResourceId`, `ChargeCategory`, `BilledCost`, `EffectiveCost`) and custom `x_*` allocation dimensions.
+- **`showback_report.py`** — Zero-dependency Python engine that ingests FOCUS exports, separates cash `BilledCost` from amortized `EffectiveCost` (Savings Plan tracking), detects spend anomalies, allocates shared platform networking pools (`$60/mo`), and renders both an ASCII terminal chart and a Mermaid Markdown report.
+- **`showback-summary.md`** — Auto-generated Docs-as-Code report containing a Mermaid `xychart-beta` spend trend and the latest monthly showback breakdown.
+
+Run `python3 examples/azure-multisite-finops/showback_report.py` to regenerate the terminal chart and [`showback-summary.md`](./showback-summary.md).
