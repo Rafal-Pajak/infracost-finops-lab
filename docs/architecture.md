@@ -213,7 +213,6 @@ These are things a reviewer should be aware of. The repository is a lab, so some
 6. **Deletion behavior.** The AWS RDS instance sets `deletion_protection = true` but also `skip_final_snapshot = true`. A deletion would proceed without a final snapshot once protection is removed.
 7. **Azure VM has no public IP and no inbound allow rule.** Admin access requires another path, such as a bastion or VPN, which is not defined here.
 8. **Hard-coded values.** Regions, CIDR ranges, the budget date window, and the Azure alert email (`finops-alerts@example.com`) are hard-coded.
-9. **Mixed languages.** The Rego rule messages and the custom check names and descriptions are in Polish. Other documentation and code comments are in English.
 
 ## 9. Extending the Architecture
 
