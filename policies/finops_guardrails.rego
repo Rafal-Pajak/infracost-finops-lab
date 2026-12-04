@@ -8,7 +8,7 @@ get_cost(res) := to_number(res.monthlyCost) if {
   res.monthly_cost
 }
 
-# Reguła 1A: Limit $80/mies. na pojedynczy zasób (format Infracost CLI v2 - lokalny)
+# Rule 1A: $80/month limit per single resource (Infracost CLI v2 format - local)
 deny contains msg if {
   walk(input, [_, res])
   is_object(res)
@@ -17,35 +17,35 @@ deny contains msg if {
   cost := get_cost(res)
   cost > 80
   msg := sprintf(
-    "FINOPS GUARDRAIL: Zasób '%s' (%s) kosztuje $%v/mies., co przekracza limit $80/mies.",
+    "FINOPS GUARDRAIL: Resource '%s' (%s) costs $%v/mo, exceeding the $80/mo limit.",
     [res.name, res.resourceType, cost]
   )
 }
 
-# Reguła 1B: Limit $80/mies. na pojedynczy zasób (format Infracost CLI v0.10.x - GitHub Actions)
+# Rule 1B: $80/month limit per single resource (Infracost CLI v0.10.x format - GitHub Actions)
 deny contains msg if {
   some project in input.projects
   some res in project.breakdown.resources
   cost := get_cost(res)
   cost > 80
   msg := sprintf(
-    "FINOPS GUARDRAIL (CI): Zasób '%s' w projekcie '%s' kosztuje $%v/mies., co przekracza limit $80/mies.",
+    "FINOPS GUARDRAIL (CI): Resource '%s' in project '%s' costs $%v/mo, exceeding the $80/mo limit.",
     [res.name, project.name, cost]
   )
 }
 
-# Reguła 2: Limit $150/mies. na cały projekt
+# Rule 2: $150/month budget limit per project
 deny contains msg if {
   some project in input.projects
   cost := get_cost(project)
   cost > 150
   msg := sprintf(
-    "FINOPS PROJECT BUDGET: Projekt '%s' kosztuje $%v/mies. (limit: $150/mies.).",
+    "FINOPS PROJECT BUDGET: Project '%s' costs $%v/mo (limit: $150/mo).",
     [project.name, cost]
   )
 }
 
-# Reguła 3: Brama logiczna dla CI/CD (zwraca true tylko przy 0 naruszeń)
+# Rule 3: Logical gate for CI/CD (returns true only when 0 violations exist)
 allow if {
   count(deny) == 0
 }

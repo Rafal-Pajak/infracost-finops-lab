@@ -4,7 +4,7 @@ from checkov.common.models.enums import CheckResult, CheckCategories
 
 class DoraRdsBackupAndEncryptionCheck(BaseResourceCheck):
     def __init__(self):
-        name = "DORA Art.9/12 & NIS2: Baza RDS musi mieć włączone szyfrowanie (storage_encrypted) oraz retencję backupów >= 7 dni"
+        name = "DORA Art.9/12 & NIS2: Ensure RDS instance has storage encryption enabled and backup retention >= 7 days"
         id = "CKV_DORA_001"
         supported_resources = ["aws_db_instance"]
         categories = [CheckCategories.BACKUP_AND_RECOVERY, CheckCategories.ENCRYPTION]
@@ -20,7 +20,7 @@ class DoraRdsBackupAndEncryptionCheck(BaseResourceCheck):
 
 class DoraAzureKeyVaultResilienceCheck(BaseResourceCheck):
     def __init__(self):
-        name = "DORA Art.9/11 & NIS2: Azure Key Vault musi mieć włączony purge_protection, soft_delete >= 7 dni oraz network_acls default_action = Deny"
+        name = "DORA Art.9/11 & NIS2: Ensure Azure Key Vault has purge protection, soft delete >= 7 days, and network_acls default_action = Deny"
         id = "CKV_DORA_002"
         supported_resources = ["azurerm_key_vault"]
         categories = [CheckCategories.BACKUP_AND_RECOVERY, CheckCategories.ENCRYPTION, CheckCategories.NETWORKING]
