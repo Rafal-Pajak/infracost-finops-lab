@@ -1,67 +1,67 @@
-BillingPeriodStart,ProviderName,ServiceName,ResourceId,BilledCost,x_CostCenter,x_SiteID,x_Environment,x_ServiceTier
-2026-07-01,Azure,Virtual Machines,vm-krk-app-01,40.00,CC-4100,SITE-KRK-01,prod,tier-1
-2026-07-01,Azure,Virtual Network,vnet-krk-prod,15.20,CC-4100,SITE-KRK-01,prod,tier-1
-2026-07-01,Azure,Storage,stkrkprod01,5.80,CC-4100,SITE-KRK-01,prod,tier-1
-2026-07-01,Azure,Virtual Machines,vm-waw-app-01,36.00,CC-4200,SITE-WAW-02,prod,tier-1
-2026-07-01,Azure,Virtual Network,vnet-waw-prod,17.40,CC-4200,SITE-WAW-02,prod,tier-1
-2026-07-01,Azure,Key Vault,kv-waw-dora-01,3.00,CC-4200,SITE-WAW-02,prod,tier-1
-2026-07-01,Azure,Virtual Machines,vm-ldn-dev-01,18.50,CC-4300,SITE-LDN-03,non-prod,tier-3
-2026-07-01,Azure,Storage,stldndev01,4.10,CC-4300,SITE-LDN-03,non-prod,tier-3
-2026-07-01,Azure,Virtual Machines,vm-gdn-core-01,52.00,CC-4400,SITE-GDN-04,prod,tier-1
-2026-07-01,Azure,Virtual Network,vnet-gdn-hub,22.50,CC-4400,SITE-GDN-04,prod,tier-1
-2026-07-01,Azure,Key Vault,kv-gdn-dora-01,3.50,CC-4400,SITE-GDN-04,prod,tier-1
-2026-08-01,Azure,Virtual Machines,vm-krk-app-01,40.50,CC-4100,SITE-KRK-01,prod,tier-1
-2026-08-01,Azure,Virtual Network,vnet-krk-prod,16.10,CC-4100,SITE-KRK-01,prod,tier-1
-2026-08-01,Azure,Storage,stkrkprod01,6.00,CC-4100,SITE-KRK-01,prod,tier-1
-2026-08-01,Azure,Virtual Machines,vm-waw-app-01,36.50,CC-4200,SITE-WAW-02,prod,tier-1
-2026-08-01,Azure,Virtual Network,vnet-waw-prod,18.10,CC-4200,SITE-WAW-02,prod,tier-1
-2026-08-01,Azure,Key Vault,kv-waw-dora-01,3.05,CC-4200,SITE-WAW-02,prod,tier-1
-2026-08-01,Azure,Virtual Machines,vm-ldn-dev-01,19.00,CC-4300,SITE-LDN-03,non-prod,tier-3
-2026-08-01,Azure,Storage,stldndev01,4.30,CC-4300,SITE-LDN-03,non-prod,tier-3
-2026-08-01,Azure,Virtual Machines,vm-gdn-core-01,52.50,CC-4400,SITE-GDN-04,prod,tier-1
-2026-08-01,Azure,Virtual Network,vnet-gdn-hub,23.00,CC-4400,SITE-GDN-04,prod,tier-1
-2026-08-01,Azure,Key Vault,kv-gdn-dora-01,3.50,CC-4400,SITE-GDN-04,prod,tier-1
-2026-09-01,Azure,Virtual Machines,vm-krk-app-01,41.20,CC-4100,SITE-KRK-01,prod,tier-1
-2026-09-01,Azure,Virtual Network,vnet-krk-prod,16.80,CC-4100,SITE-KRK-01,prod,tier-1
-2026-09-01,Azure,Storage,stkrkprod01,6.15,CC-4100,SITE-KRK-01,prod,tier-1
-2026-09-01,Azure,Virtual Machines,vm-waw-app-01,37.20,CC-4200,SITE-WAW-02,prod,tier-1
-2026-09-01,Azure,Virtual Network,vnet-waw-prod,19.00,CC-4200,SITE-WAW-02,prod,tier-1
-2026-09-01,Azure,Key Vault,kv-waw-dora-01,3.10,CC-4200,SITE-WAW-02,prod,tier-1
-2026-09-01,Azure,Virtual Machines,vm-ldn-dev-01,21.40,CC-4300,SITE-LDN-03,non-prod,tier-3
-2026-09-01,Azure,Storage,stldndev01,4.50,CC-4300,SITE-LDN-03,non-prod,tier-3
-2026-09-01,Azure,Virtual Machines,vm-gdn-core-01,53.00,CC-4400,SITE-GDN-04,prod,tier-1
-2026-09-01,Azure,Virtual Network,vnet-gdn-hub,23.80,CC-4400,SITE-GDN-04,prod,tier-1
-2026-09-01,Azure,Key Vault,kv-gdn-dora-01,3.55,CC-4400,SITE-GDN-04,prod,tier-1
-2026-10-01,Azure,Virtual Machines,vm-krk-app-01,42.00,CC-4100,SITE-KRK-01,prod,tier-1
-2026-10-01,Azure,Virtual Network,vnet-krk-prod,17.50,CC-4100,SITE-KRK-01,prod,tier-1
-2026-10-01,Azure,Storage,stkrkprod01,6.30,CC-4100,SITE-KRK-01,prod,tier-1
-2026-10-01,Azure,Virtual Machines,vm-waw-app-01,38.00,CC-4200,SITE-WAW-02,prod,tier-1
-2026-10-01,Azure,Virtual Network,vnet-waw-prod,20.40,CC-4200,SITE-WAW-02,prod,tier-1
-2026-10-01,Azure,Key Vault,kv-waw-dora-01,3.10,CC-4200,SITE-WAW-02,prod,tier-1
-2026-10-01,Azure,Virtual Machines,vm-ldn-dev-01,22.00,CC-4300,SITE-LDN-03,non-prod,tier-3
-2026-10-01,Azure,Storage,stldndev01,4.60,CC-4300,SITE-LDN-03,non-prod,tier-3
-2026-10-01,Azure,Virtual Machines,vm-gdn-core-01,53.80,CC-4400,SITE-GDN-04,prod,tier-1
-2026-10-01,Azure,Virtual Network,vnet-gdn-hub,24.10,CC-4400,SITE-GDN-04,prod,tier-1
-2026-10-01,Azure,Key Vault,kv-gdn-dora-01,3.55,CC-4400,SITE-GDN-04,prod,tier-1
-2026-11-01,Azure,Virtual Machines,vm-krk-app-01,42.50,CC-4100,SITE-KRK-01,prod,tier-1
-2026-11-01,Azure,Virtual Network,vnet-krk-prod,18.20,CC-4100,SITE-KRK-01,prod,tier-1
-2026-11-01,Azure,Storage,stkrkprod01,6.40,CC-4100,SITE-KRK-01,prod,tier-1
-2026-11-01,Azure,Virtual Machines,vm-waw-app-01,38.00,CC-4200,SITE-WAW-02,prod,tier-1
-2026-11-01,Azure,Virtual Network,vnet-waw-prod,49.80,CC-4200,SITE-WAW-02,prod,tier-1
-2026-11-01,Azure,Key Vault,kv-waw-dora-01,3.10,CC-4200,SITE-WAW-02,prod,tier-1
-2026-11-01,Azure,Virtual Machines,vm-ldn-dev-01,22.80,CC-4300,SITE-LDN-03,non-prod,tier-3
-2026-11-01,Azure,Storage,stldndev01,4.70,CC-4300,SITE-LDN-03,non-prod,tier-3
-2026-11-01,Azure,Virtual Machines,vm-gdn-core-01,54.00,CC-4400,SITE-GDN-04,prod,tier-1
-2026-11-01,Azure,Virtual Network,vnet-gdn-hub,24.50,CC-4400,SITE-GDN-04,prod,tier-1
-2026-11-01,Azure,Key Vault,kv-gdn-dora-01,3.55,CC-4400,SITE-GDN-04,prod,tier-1
-2026-12-01,Azure,Virtual Machines,vm-krk-app-01,42.50,CC-4100,SITE-KRK-01,prod,tier-1
-2026-12-01,Azure,Virtual Network,vnet-krk-prod,18.00,CC-4100,SITE-KRK-01,prod,tier-1
-2026-12-01,Azure,Storage,stkrkprod01,6.45,CC-4100,SITE-KRK-01,prod,tier-1
-2026-12-01,Azure,Virtual Machines,vm-waw-app-01,38.00,CC-4200,SITE-WAW-02,prod,tier-1
-2026-12-01,Azure,Virtual Network,vnet-waw-prod,19.50,CC-4200,SITE-WAW-02,prod,tier-1
-2026-12-01,Azure,Key Vault,kv-waw-dora-01,3.10,CC-4200,SITE-WAW-02,prod,tier-1
-2026-12-01,Azure,Virtual Machines,vm-ldn-dev-01,11.40,CC-4300,SITE-LDN-03,non-prod,tier-3
-2026-12-01,Azure,Storage,stldndev01,3.90,CC-4300,SITE-LDN-03,non-prod,tier-3
-2026-12-01,Azure,Virtual Machines,vm-gdn-core-01,45.90,CC-4400,SITE-GDN-04,prod,tier-1
-2026-12-01,Azure,Virtual Network,vnet-gdn-hub,24.20,CC-4400,SITE-GDN-04,prod,tier-1
-2026-12-01,Azure,Key Vault,kv-gdn-dora-01,3.55,CC-4400,SITE-GDN-04,prod,tier-1
+BillingPeriodStart,ProviderName,ServiceName,ResourceId,ChargeCategory,BilledCost,EffectiveCost,x_CostCenter,x_SiteID,x_Environment,x_ServiceTier
+2026-07-01,Azure,Virtual Machines,vm-krk-app-01,Usage,40.00,40.00,CC-4100,SITE-KRK-01,prod,tier-1
+2026-07-01,Azure,Virtual Network,vnet-krk-prod,Usage,15.20,15.20,CC-4100,SITE-KRK-01,prod,tier-1
+2026-07-01,Azure,Storage,stkrkprod01,Usage,5.80,5.80,CC-4100,SITE-KRK-01,prod,tier-1
+2026-07-01,Azure,Virtual Machines,vm-waw-app-01,Usage,36.00,36.00,CC-4200,SITE-WAW-02,prod,tier-1
+2026-07-01,Azure,Virtual Network,vnet-waw-prod,Usage,17.40,17.40,CC-4200,SITE-WAW-02,prod,tier-1
+2026-07-01,Azure,Key Vault,kv-waw-dora-01,Usage,3.00,3.00,CC-4200,SITE-WAW-02,prod,tier-1
+2026-07-01,Azure,Virtual Machines,vm-ldn-dev-01,Usage,18.50,18.50,CC-4300,SITE-LDN-03,non-prod,tier-3
+2026-07-01,Azure,Storage,stldndev01,Usage,4.10,4.10,CC-4300,SITE-LDN-03,non-prod,tier-3
+2026-07-01,Azure,Virtual Machines,vm-gdn-core-01,Usage,52.00,52.00,CC-4400,SITE-GDN-04,prod,tier-1
+2026-07-01,Azure,Virtual Network,vnet-gdn-hub,Usage,22.50,22.50,CC-4400,SITE-GDN-04,prod,tier-1
+2026-07-01,Azure,Key Vault,kv-gdn-dora-01,Usage,3.50,3.50,CC-4400,SITE-GDN-04,prod,tier-1
+2026-08-01,Azure,Virtual Machines,vm-krk-app-01,Usage,40.50,40.50,CC-4100,SITE-KRK-01,prod,tier-1
+2026-08-01,Azure,Virtual Network,vnet-krk-prod,Usage,16.10,16.10,CC-4100,SITE-KRK-01,prod,tier-1
+2026-08-01,Azure,Storage,stkrkprod01,Usage,6.00,6.00,CC-4100,SITE-KRK-01,prod,tier-1
+2026-08-01,Azure,Virtual Machines,vm-waw-app-01,Usage,36.50,36.50,CC-4200,SITE-WAW-02,prod,tier-1
+2026-08-01,Azure,Virtual Network,vnet-waw-prod,Usage,18.10,18.10,CC-4200,SITE-WAW-02,prod,tier-1
+2026-08-01,Azure,Key Vault,kv-waw-dora-01,Usage,3.05,3.05,CC-4200,SITE-WAW-02,prod,tier-1
+2026-08-01,Azure,Virtual Machines,vm-ldn-dev-01,Usage,19.00,19.00,CC-4300,SITE-LDN-03,non-prod,tier-3
+2026-08-01,Azure,Storage,stldndev01,Usage,4.30,4.30,CC-4300,SITE-LDN-03,non-prod,tier-3
+2026-08-01,Azure,Virtual Machines,vm-gdn-core-01,Usage,52.50,52.50,CC-4400,SITE-GDN-04,prod,tier-1
+2026-08-01,Azure,Virtual Network,vnet-gdn-hub,Usage,23.00,23.00,CC-4400,SITE-GDN-04,prod,tier-1
+2026-08-01,Azure,Key Vault,kv-gdn-dora-01,Usage,3.50,3.50,CC-4400,SITE-GDN-04,prod,tier-1
+2026-09-01,Azure,Virtual Machines,vm-krk-app-01,Usage,41.20,41.20,CC-4100,SITE-KRK-01,prod,tier-1
+2026-09-01,Azure,Virtual Network,vnet-krk-prod,Usage,16.80,16.80,CC-4100,SITE-KRK-01,prod,tier-1
+2026-09-01,Azure,Storage,stkrkprod01,Usage,6.15,6.15,CC-4100,SITE-KRK-01,prod,tier-1
+2026-09-01,Azure,Virtual Machines,vm-waw-app-01,Usage,37.20,37.20,CC-4200,SITE-WAW-02,prod,tier-1
+2026-09-01,Azure,Virtual Network,vnet-waw-prod,Usage,19.00,19.00,CC-4200,SITE-WAW-02,prod,tier-1
+2026-09-01,Azure,Key Vault,kv-waw-dora-01,Usage,3.10,3.10,CC-4200,SITE-WAW-02,prod,tier-1
+2026-09-01,Azure,Virtual Machines,vm-ldn-dev-01,Usage,21.40,21.40,CC-4300,SITE-LDN-03,non-prod,tier-3
+2026-09-01,Azure,Storage,stldndev01,Usage,4.50,4.50,CC-4300,SITE-LDN-03,non-prod,tier-3
+2026-09-01,Azure,Virtual Machines,vm-gdn-core-01,Usage,53.00,53.00,CC-4400,SITE-GDN-04,prod,tier-1
+2026-09-01,Azure,Virtual Network,vnet-gdn-hub,Usage,23.80,23.80,CC-4400,SITE-GDN-04,prod,tier-1
+2026-09-01,Azure,Key Vault,kv-gdn-dora-01,Usage,3.55,3.55,CC-4400,SITE-GDN-04,prod,tier-1
+2026-10-01,Azure,Virtual Machines,vm-krk-app-01,Usage,42.00,42.00,CC-4100,SITE-KRK-01,prod,tier-1
+2026-10-01,Azure,Virtual Network,vnet-krk-prod,Usage,17.50,17.50,CC-4100,SITE-KRK-01,prod,tier-1
+2026-10-01,Azure,Storage,stkrkprod01,Usage,6.30,6.30,CC-4100,SITE-KRK-01,prod,tier-1
+2026-10-01,Azure,Virtual Machines,vm-waw-app-01,Usage,38.00,38.00,CC-4200,SITE-WAW-02,prod,tier-1
+2026-10-01,Azure,Virtual Network,vnet-waw-prod,Usage,20.40,20.40,CC-4200,SITE-WAW-02,prod,tier-1
+2026-10-01,Azure,Key Vault,kv-waw-dora-01,Usage,3.10,3.10,CC-4200,SITE-WAW-02,prod,tier-1
+2026-10-01,Azure,Virtual Machines,vm-ldn-dev-01,Usage,22.00,22.00,CC-4300,SITE-LDN-03,non-prod,tier-3
+2026-10-01,Azure,Storage,stldndev01,Usage,4.60,4.60,CC-4300,SITE-LDN-03,non-prod,tier-3
+2026-10-01,Azure,Virtual Machines,vm-gdn-core-01,Usage,53.80,53.80,CC-4400,SITE-GDN-04,prod,tier-1
+2026-10-01,Azure,Virtual Network,vnet-gdn-hub,Usage,24.10,24.10,CC-4400,SITE-GDN-04,prod,tier-1
+2026-10-01,Azure,Key Vault,kv-gdn-dora-01,Usage,3.55,3.55,CC-4400,SITE-GDN-04,prod,tier-1
+2026-11-01,Azure,Virtual Machines,vm-krk-app-01,Usage,42.50,42.50,CC-4100,SITE-KRK-01,prod,tier-1
+2026-11-01,Azure,Virtual Network,vnet-krk-prod,Usage,18.20,18.20,CC-4100,SITE-KRK-01,prod,tier-1
+2026-11-01,Azure,Storage,stkrkprod01,Usage,6.40,6.40,CC-4100,SITE-KRK-01,prod,tier-1
+2026-11-01,Azure,Virtual Machines,vm-waw-app-01,Usage,38.00,38.00,CC-4200,SITE-WAW-02,prod,tier-1
+2026-11-01,Azure,Virtual Network,vnet-waw-prod,Usage,49.80,49.80,CC-4200,SITE-WAW-02,prod,tier-1
+2026-11-01,Azure,Key Vault,kv-waw-dora-01,Usage,3.10,3.10,CC-4200,SITE-WAW-02,prod,tier-1
+2026-11-01,Azure,Virtual Machines,vm-ldn-dev-01,Usage,22.80,22.80,CC-4300,SITE-LDN-03,non-prod,tier-3
+2026-11-01,Azure,Storage,stldndev01,Usage,4.70,4.70,CC-4300,SITE-LDN-03,non-prod,tier-3
+2026-11-01,Azure,Virtual Machines,vm-gdn-core-01,Usage,54.00,54.00,CC-4400,SITE-GDN-04,prod,tier-1
+2026-11-01,Azure,Virtual Network,vnet-gdn-hub,Usage,24.50,24.50,CC-4400,SITE-GDN-04,prod,tier-1
+2026-11-01,Azure,Key Vault,kv-gdn-dora-01,Usage,3.55,3.55,CC-4400,SITE-GDN-04,prod,tier-1
+2026-12-01,Azure,Virtual Machines,vm-krk-app-01,Usage,42.50,42.50,CC-4100,SITE-KRK-01,prod,tier-1
+2026-12-01,Azure,Virtual Network,vnet-krk-prod,Usage,18.00,18.00,CC-4100,SITE-KRK-01,prod,tier-1
+2026-12-01,Azure,Storage,stkrkprod01,Usage,6.45,6.45,CC-4100,SITE-KRK-01,prod,tier-1
+2026-12-01,Azure,Virtual Machines,vm-waw-app-01,Usage,38.00,38.00,CC-4200,SITE-WAW-02,prod,tier-1
+2026-12-01,Azure,Virtual Network,vnet-waw-prod,Usage,19.50,19.50,CC-4200,SITE-WAW-02,prod,tier-1
+2026-12-01,Azure,Key Vault,kv-waw-dora-01,Usage,3.10,3.10,CC-4200,SITE-WAW-02,prod,tier-1
+2026-12-01,Azure,Virtual Machines,vm-ldn-dev-01,Usage,11.40,11.40,CC-4300,SITE-LDN-03,non-prod,tier-3
+2026-12-01,Azure,Storage,stldndev01,Usage,3.90,3.90,CC-4300,SITE-LDN-03,non-prod,tier-3
+2026-12-01,Azure,Virtual Machines,vm-gdn-core-01,Usage,54.00,45.90,CC-4400,SITE-GDN-04,prod,tier-1
+2026-12-01,Azure,Virtual Network,vnet-gdn-hub,Usage,24.20,24.20,CC-4400,SITE-GDN-04,prod,tier-1
+2026-12-01,Azure,Key Vault,kv-gdn-dora-01,Usage,3.55,3.55,CC-4400,SITE-GDN-04,prod,tier-1
