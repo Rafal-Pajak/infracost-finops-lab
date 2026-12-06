@@ -1,0 +1,172 @@
+import csv
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import showback_report as sr
+
+HEADER = [
+    "BillingPeriodStart", "ProviderName", "ServiceName", "ResourceId", "ChargeCategory",
+    "BilledCost", "EffectiveCost", "x_CostCenter", "x_SiteID", "x_Environment", "x_ServiceTier",
+]
+
+
+def usage_row(month, service, site, eff, billed=None, category="Usage"):
+    billed = eff if billed is None else billed
+    return [f"{month}-01", "Azure", service, "res", category,
+            f"{billed:.2f}", f"{eff:.2f}", "CC-1", site, "prod", "tier-1"]
+
+
+class CsvTestCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp_dir = Path(tmp.name)
+
+    def write_csv(self, rows):
+        path = self.tmp_dir / "export.csv"
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(HEADER)
+            writer.writerows(rows)
+        return path
+
+
+class TestSiteShowback(CsvTestCase):
+    def test_sites_discovered_from_data_excluding_shared_and_empty(self):
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Machines", "SITE-A", 10.0),
+            usage_row("2026-01", "Virtual Machines", "SITE-B", 20.0),
+            usage_row("2026-01", "Virtual Machines", "SHARED", 5.0),
+            usage_row("2026-01", "Virtual Machines", "", 7.0),
+        ])
+        report = sr.build_report(path)
+        self.assertEqual(report["sites"], ["SITE-A", "SITE-B"])
+        # Shared / empty-site cost still counts toward the monthly total
+        self.assertAlmostEqual(report["totals"]["2026-01"], 42.0)
+
+    def test_new_site_is_picked_up_without_code_change(self):
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Machines", "SITE-A", 10.0),
+            usage_row("2026-02", "Virtual Machines", "SITE-NEW-09", 10.0),
+        ])
+        self.assertEqual(sr.build_report(path)["sites"], ["SITE-A", "SITE-NEW-09"])
+
+    def test_direct_cost_and_equal_shared_pool_split(self):
+        # Shared pool is split by Virtual Network cost: A = 30/40, B = 10/40
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Machines", "SITE-A", 70.0),
+            usage_row("2026-01", "Virtual Network", "SITE-A", 30.0),
+            usage_row("2026-01", "Virtual Machines", "SITE-B", 5.0),
+            usage_row("2026-01", "Virtual Network", "SITE-B", 10.0),
+        ])
+        report = sr.build_report(path)
+        self.assertAlmostEqual(report["latest_direct"]["SITE-A"], 100.0)
+        self.assertAlmostEqual(report["latest_direct"]["SITE-B"], 15.0)
+        self.assertAlmostEqual(report["latest_shared"]["SITE-A"], 45.0)
+        self.assertAlmostEqual(report["latest_shared"]["SITE-B"], 15.0)
+
+    def test_shared_pool_is_fully_allocated(self):
+        shares = sr.allocate_shared_pool({"A": 1.0, "B": 2.0, "C": 3.0}, ["A", "B", "C"])
+        self.assertAlmostEqual(sum(shares.values()), sr.SHARED_NETWORK_POOL)
+
+    def test_site_without_network_cost_gets_no_share(self):
+        shares = sr.allocate_shared_pool({"A": 10.0}, ["A", "B"])
+        self.assertAlmostEqual(shares["A"], sr.SHARED_NETWORK_POOL)
+        self.assertEqual(shares["B"], 0.0)
+
+    def test_no_network_cost_yields_zero_shares(self):
+        self.assertEqual(sr.allocate_shared_pool({}, ["A", "B"]), {"A": 0.0, "B": 0.0})
+
+    def test_empty_csv_raises(self):
+        path = self.write_csv([usage_row("2026-01", "Virtual Machines", "SITE-A", 1.0,
+                                         category="Purchase")])
+        with self.assertRaises(ValueError):
+            sr.build_report(path)
+
+
+class TestMoMAnomalies(CsvTestCase):
+    def test_spike_above_20_percent_is_flagged(self):
+        self.assertEqual(sr.classify_mom(100.0, 120.1), (0.201, sr.LABEL_SPIKE))
+
+    def test_increase_below_20_percent_is_normal(self):
+        self.assertEqual(sr.classify_mom(100.0, 119.9)[1], sr.LABEL_NORMAL)
+        self.assertEqual(sr.classify_mom(100.0, 113.7)[1], sr.LABEL_NORMAL)
+
+    def test_exactly_20_percent_is_not_a_spike(self):
+        self.assertEqual(sr.classify_mom(100.0, 120.0)[1], sr.LABEL_NORMAL)
+
+    def test_decrease_beyond_15_percent_is_savings(self):
+        self.assertEqual(sr.classify_mom(100.0, 84.9)[1], sr.LABEL_SAVINGS)
+
+    def test_decrease_within_15_percent_is_normal(self):
+        self.assertEqual(sr.classify_mom(100.0, 85.0)[1], sr.LABEL_NORMAL)
+        self.assertEqual(sr.classify_mom(100.0, 95.0)[1], sr.LABEL_NORMAL)
+
+    def test_no_baseline_is_normal_without_pct(self):
+        self.assertEqual(sr.classify_mom(0.0, 50.0), (None, sr.LABEL_NORMAL))
+
+    def test_full_report_flags_each_transition(self):
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Machines", "SITE-A", 100.0),
+            usage_row("2026-02", "Virtual Machines", "SITE-A", 125.0),  # +25% spike
+            usage_row("2026-03", "Virtual Machines", "SITE-A", 100.0),  # -20% savings
+            usage_row("2026-04", "Virtual Machines", "SITE-A", 95.0),   # -5% normal
+        ])
+        labels = {e["month"]: e["label"] for e in sr.build_report(path)["mom"]}
+        self.assertEqual(labels, {
+            "2026-02": sr.LABEL_SPIKE,
+            "2026-03": sr.LABEL_SAVINGS,
+            "2026-04": sr.LABEL_NORMAL,
+        })
+
+    def test_sample_export_flags_expected_months(self):
+        report = sr.build_report(sr.DEFAULT_CSV_PATH)
+        labels = {e["month"]: e["label"] for e in report["mom"]}
+        # 2026-11 is +13.7% overall (below the 20% threshold); 2026-12 is -19.1%
+        self.assertEqual(labels["2026-11"], sr.LABEL_NORMAL)
+        self.assertEqual(labels["2026-12"], sr.LABEL_SAVINGS)
+        self.assertEqual(report["sites"], ["SITE-GDN-04", "SITE-KRK-01", "SITE-LDN-03", "SITE-WAW-02"])
+
+
+class TestDynamicYAxis(CsvTestCase):
+    def test_upper_bound_rounds_up_strictly_above_max(self):
+        self.assertEqual(sr.y_axis_upper_bound(267.55), 300)
+        self.assertEqual(sr.y_axis_upper_bound(250.0), 300)
+        self.assertEqual(sr.y_axis_upper_bound(49.99), 50)
+        self.assertEqual(sr.y_axis_upper_bound(0.0), 50)
+
+    def test_markdown_uses_computed_axis_bound(self):
+        path = self.write_csv([usage_row("2026-01", "Virtual Machines", "SITE-A", 80.0)])
+        md = sr.render_markdown(sr.build_report(path))
+        self.assertIn('y-axis "Effective Cost (USD)" 0 --> 100', md)
+
+    def test_sample_report_axis_is_300(self):
+        md = sr.render_markdown(sr.build_report(sr.DEFAULT_CSV_PATH))
+        self.assertIn('y-axis "Effective Cost (USD)" 0 --> 300', md)
+
+
+class TestInputNotMutated(CsvTestCase):
+    def test_csv_row_dicts_are_not_modified(self):
+        path = self.write_csv([usage_row("2026-01", "Virtual Machines", "SITE-A", 10.0)])
+        captured = []
+        real_reader = csv.DictReader
+
+        class SpyReader(real_reader):
+            def __next__(self):
+                row = super().__next__()
+                captured.append(row)
+                return row
+
+        with mock.patch.object(sr.csv, "DictReader", SpyReader):
+            records = sr.parse_rows(path)
+
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0]["EffectiveCost"], "10.00")  # still the raw string
+        self.assertNotIn("Month", captured[0])
+        self.assertIsInstance(records[0]["effective"], float)
+
+
+if __name__ == "__main__":
+    unittest.main()

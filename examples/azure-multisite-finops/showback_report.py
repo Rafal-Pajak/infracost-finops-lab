@@ -1,95 +1,218 @@
+#!/usr/bin/env python3
+"""FOCUS 6-month showback & trend report (Python standard library only).
+
+Usage:
+    python3 showback_report.py [--csv PATH] [--output PATH]
+"""
+import argparse
 import csv
 from collections import defaultdict
 from pathlib import Path
 
-BASE_DIR = Path(__file__).parent
-CSV_PATH = BASE_DIR / "sample-focus-export-6m.csv"
-MD_REPORT_PATH = BASE_DIR / "showback-summary.md"
+BASE_DIR = Path(__file__).resolve().parent
+DEFAULT_CSV_PATH = BASE_DIR / "sample-focus-export-6m.csv"
+DEFAULT_MD_PATH = BASE_DIR / "showback-summary.md"
+
 SHARED_NETWORK_POOL = 60.00  # Monthly shared ExpressRoute / Firewall pool ($)
+NETWORK_SERVICE = "Virtual Network"
+NON_SITE_IDS = frozenset({"", "SHARED"})  # Shared-pool / unallocated rows, never a site
+SPIKE_THRESHOLD = 0.20      # MoM increase above +20%  -> SPIKE / ANOMALY
+SAVINGS_THRESHOLD = 0.15    # MoM decrease below -15%  -> OPTIMIZATION / SAVINGS
+Y_AXIS_STEP = 50            # Mermaid Y-axis upper bound is rounded to this step
 
-def generate_showback():
-    monthly_site_costs = defaultdict(lambda: defaultdict(float))
-    monthly_totals = defaultdict(float)
-    monthly_billed = defaultdict(float)
-    rows = []
+LABEL_SPIKE = "SPIKE / ANOMALY"
+LABEL_SAVINGS = "OPTIMIZATION / SAVINGS"
+LABEL_NORMAL = "NORMAL"
 
-    with open(CSV_PATH, mode="r", encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            if row.get("ChargeCategory", "Usage") != "Usage":
+
+def parse_rows(csv_path):
+    """Return new, typed record dicts for Usage rows. CSV row dicts are never modified."""
+    records = []
+    with open(csv_path, mode="r", encoding="utf-8", newline="") as f:
+        for raw in csv.DictReader(f):
+            if raw.get("ChargeCategory", "Usage") != "Usage":
                 continue
-            eff_cost = float(row["EffectiveCost"])
-            bil_cost = float(row["BilledCost"])
-            month = row["BillingPeriodStart"][:7]
-            site = row["x_SiteID"]
-            row["EffectiveCost"] = eff_cost
-            row["BilledCost"] = bil_cost
-            row["Month"] = month
-            rows.append(row)
-            monthly_site_costs[month][site] += eff_cost
-            monthly_totals[month] += eff_cost
-            monthly_billed[month] += bil_cost
+            records.append({
+                "month": raw["BillingPeriodStart"][:7],
+                "site": raw["x_SiteID"].strip(),
+                "service": raw["ServiceName"],
+                "effective": float(raw["EffectiveCost"]),
+                "billed": float(raw["BilledCost"]),
+            })
+    return records
 
-    months = sorted(monthly_totals.keys())
-    latest_month = months[-1]
-    sites = ["SITE-GDN-04", "SITE-KRK-01", "SITE-WAW-02", "SITE-LDN-03"]
-    max_spend = max(monthly_totals.values()) or 1.0
 
-    # 1. Terminal ASCII Bar Chart (Amortized EffectiveCost)
+def is_site(site_id):
+    return site_id.upper() not in NON_SITE_IDS
+
+
+def allocate_shared_pool(site_net, sites, pool=SHARED_NETWORK_POOL):
+    """Split the pool pro rata by each site's Virtual Network cost.
+
+    Shares sum to the full pool whenever at least one site has network cost.
+    """
+    total_net = sum(site_net.get(s, 0.0) for s in sites)
+    if total_net <= 0:
+        return {s: 0.0 for s in sites}
+    return {s: pool * site_net.get(s, 0.0) / total_net for s in sites}
+
+
+def classify_mom(prev_total, cur_total):
+    """Return (pct_change, label). pct is None when there is no baseline."""
+    if prev_total <= 0:
+        return None, LABEL_NORMAL
+    pct = round((cur_total - prev_total) / prev_total, 6)
+    if pct > SPIKE_THRESHOLD:
+        return pct, LABEL_SPIKE
+    if pct < -SAVINGS_THRESHOLD:
+        return pct, LABEL_SAVINGS
+    return pct, LABEL_NORMAL
+
+
+def y_axis_upper_bound(max_value, step=Y_AXIS_STEP):
+    """Smallest multiple of `step` that is strictly greater than max_value."""
+    return (int(max_value // step) + 1) * step
+
+
+def build_report(csv_path=DEFAULT_CSV_PATH):
+    records = parse_rows(csv_path)
+    if not records:
+        raise ValueError(f"No Usage rows found in {csv_path}")
+
+    totals = defaultdict(float)
+    billed = defaultdict(float)
+    site_direct = defaultdict(lambda: defaultdict(float))
+    site_net = defaultdict(lambda: defaultdict(float))
+    sites = set()
+    for r in records:
+        m = r["month"]
+        totals[m] += r["effective"]
+        billed[m] += r["billed"]
+        if not is_site(r["site"]):
+            continue
+        sites.add(r["site"])
+        site_direct[m][r["site"]] += r["effective"]
+        if r["service"] == NETWORK_SERVICE:
+            site_net[m][r["site"]] += r["effective"]
+
+    months = sorted(totals)
+    latest = months[-1]
+    sites = sorted(sites)
+    latest_direct = {s: site_direct[latest].get(s, 0.0) for s in sites}
+    latest_shared = allocate_shared_pool(site_net[latest], sites)
+
+    mom = []
+    for prev, cur in zip(months, months[1:]):
+        pct, label = classify_mom(totals[prev], totals[cur])
+        mom.append({
+            "month": cur,
+            "prev": prev,
+            "pct": pct,
+            "label": label,
+            "amortized": billed[cur] - totals[cur],
+        })
+
+    max_total = max(totals.values())
+    return {
+        "source": Path(csv_path).name,
+        "months": months,
+        "totals": dict(totals),
+        "latest": latest,
+        "sites": sites,
+        "latest_direct": latest_direct,
+        "latest_shared": latest_shared,
+        "mom": mom,
+        "mom_by_month": {e["month"]: e for e in mom},
+        "max_total": max_total,
+        "y_max": y_axis_upper_bound(max_total),
+    }
+
+
+def month_note(entry):
+    if entry is None:  # First month has no baseline
+        return ""
+    pct = entry["pct"]
+    pct_txt = "n/a" if pct is None else f"{pct * 100:+.1f}%"
+    tag = {LABEL_SPIKE: "[!] ", LABEL_SAVINGS: "[OK] "}.get(entry["label"], "")
+    note = f"  {tag}{entry['label']} ({pct_txt} MoM)"
+    if entry["amortized"] > 0.005:
+        note += f" | amortized -${entry['amortized']:.2f}"
+    return note
+
+
+def print_terminal(report):
+    max_total = report["max_total"] or 1.0
     print("\n=== 6-MONTH FOCUS EFFECTIVE COST TREND (ASCII) ===")
-    for m in months:
-        val = monthly_totals[m]
-        bar = "█" * int((val / max_spend) * 32)
-        note = "  [!] Network egress spike (WAW)" if m == "2026-11" else ""
-        if m == "2026-12":
-            savings = monthly_billed[m] - val
-            note = f"  [OK] Post-remediation & Savings Plan (-${savings:.2f} amortized)"
-        print(f"  {m} | {bar:<32} ${val:>6.2f}{note}")
+    for m in report["months"]:
+        val = report["totals"][m]
+        bar = "█" * int((val / max_total) * 32)
+        print(f"  {m} | {bar:<32} ${val:>6.2f}{month_note(report['mom_by_month'].get(m))}")
 
-    # 2. Latest Month Showback & Shared Pool Allocation
-    site_direct = {s: monthly_site_costs[latest_month][s] for s in sites}
-    site_net = defaultdict(float)
-    for r in rows:
-        if r["Month"] == latest_month and r["ServiceName"] == "Virtual Network":
-            site_net[r["x_SiteID"]] += r["EffectiveCost"]
-
-    total_net = sum(site_net.values()) or 1.0
-    site_shared = {s: SHARED_NETWORK_POOL * (site_net[s] / total_net) for s in sites}
-
-    print(f"\n=== {latest_month} SHOWBACK & SHARED NETWORK ALLOCATION (EFFECTIVE COST) ===")
+    latest = report["latest"]
+    print(f"\n=== {latest} SHOWBACK & SHARED NETWORK ALLOCATION (EFFECTIVE COST) ===")
     print(f"{'Site ID':<14} {'Direct ($)':>12} {'Shared Net ($)':>16} {'Total ($)':>12}")
     print("-" * 58)
-    for s in sites:
-        print(f"{s:<14} {site_direct[s]:>12.2f} {site_shared[s]:>16.2f} {site_direct[s] + site_shared[s]:>12.2f}")
+    for s in report["sites"]:
+        d = report["latest_direct"][s]
+        sh = report["latest_shared"][s]
+        print(f"{s:<14} {d:>12.2f} {sh:>16.2f} {d + sh:>12.2f}")
 
-    # 3. Generate Docs-as-Code Mermaid Markdown Report
-    values_str = ", ".join(f"{monthly_totals[m]:.2f}" for m in months)
+
+def render_markdown(report):
+    months = report["months"]
     months_str = ", ".join(f'"{m}"' for m in months)
-    md_lines = [
+    values_str = ", ".join(f"{report['totals'][m]:.2f}" for m in months)
+    latest = report["latest"]
+
+    lines = [
         "# FOCUS 6-Month Showback & Trend Summary",
         "",
-        "*Auto-generated from `sample-focus-export-6m.csv` (`EffectiveCost`, `ChargeCategory=Usage`) by `showback_report.py`.*",
+        f"*Auto-generated from `{report['source']}` (`EffectiveCost`, `ChargeCategory=Usage`) by `showback_report.py`.*",
         "",
         "```mermaid",
         "xychart-beta",
         '    title "6-Month Cloud Effective Cost Trend (USD)"',
         f"    x-axis [{months_str}]",
-        '    y-axis "Effective Cost (USD)" 0 --> 300',
+        f'    y-axis "Effective Cost (USD)" 0 --> {report["y_max"]}',
         f"    bar [{values_str}]",
         f"    line [{values_str}]",
         "```",
         "",
-        f"## Latest Period ({latest_month}) Showback Allocation",
+        "## Month-over-Month Anomalies",
+        "",
+        "| Month | Prior Month | MoM Change | Classification |",
+        "| :--- | :--- | ---: | :--- |",
+    ]
+    for e in report["mom"]:
+        pct_txt = "n/a" if e["pct"] is None else f"{e['pct'] * 100:+.1f}%"
+        lines.append(f"| `{e['month']}` | `{e['prev']}` | {pct_txt} | **{e['label']}** |")
+
+    lines += [
+        "",
+        f"## Latest Period ({latest}) Showback Allocation",
         "",
         "| Site ID | Direct Effective Cost ($) | Shared Network Pool ($) | Total Allocated ($) |",
         "| :--- | ---: | ---: | ---: |",
     ]
-    for s in sites:
-        md_lines.append(
-            f"| `{s}` | ${site_direct[s]:.2f} | ${site_shared[s]:.2f} | **${site_direct[s] + site_shared[s]:.2f}** |"
-        )
+    for s in report["sites"]:
+        d = report["latest_direct"][s]
+        sh = report["latest_shared"][s]
+        lines.append(f"| `{s}` | ${d:.2f} | ${sh:.2f} | **${d + sh:.2f}** |")
+    return "\n".join(lines) + "\n"
 
-    MD_REPORT_PATH.write_text("\n".join(md_lines) + "\n", encoding="utf-8")
-    print(f"\n[OK] Updated Mermaid Markdown report: {MD_REPORT_PATH.name}")
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="FOCUS 6-month showback & trend report.")
+    parser.add_argument("--csv", type=Path, default=DEFAULT_CSV_PATH, help="FOCUS CSV export")
+    parser.add_argument("--output", type=Path, default=DEFAULT_MD_PATH, help="Markdown report path")
+    args = parser.parse_args(argv)
+
+    report = build_report(args.csv)
+    print_terminal(report)
+    args.output.write_text(render_markdown(report), encoding="utf-8")
+    print(f"\n[OK] Updated Mermaid Markdown report: {args.output}")
+    return 0
+
 
 if __name__ == "__main__":
-    generate_showback()
+    raise SystemExit(main())
