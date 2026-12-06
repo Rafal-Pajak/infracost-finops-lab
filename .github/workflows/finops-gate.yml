@@ -9,7 +9,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 jobs:
   finops-and-security:
@@ -30,11 +29,21 @@ jobs:
         with:
           api-key: ${{ secrets.INFRACOST_API_KEY }}
 
+      - name: Install Pinned OPA & Run Policy Unit Tests
+        env:
+          OPA_VERSION: v1.1.0
+        run: |
+          curl -sSL -o /tmp/opa_linux_amd64_static "https://github.com/open-policy-agent/opa/releases/download/${OPA_VERSION}/opa_linux_amd64_static"
+          curl -sSL -o /tmp/opa_linux_amd64_static.sha256 "https://github.com/open-policy-agent/opa/releases/download/${OPA_VERSION}/opa_linux_amd64_static.sha256"
+          cd /tmp && sha256sum -c opa_linux_amd64_static.sha256 && cd -
+          sudo mv /tmp/opa_linux_amd64_static /usr/local/bin/opa
+          sudo chmod +x /usr/local/bin/opa
+          rm -f /tmp/opa_linux_amd64_static.sha256
+          opa test policies/ -v
+
       - name: Run Infracost Breakdown & OPA Guardrails
         run: |
           infracost breakdown --config-file infracost.yml --format json --out-file /tmp/infracost-out.json
           infracost output --path /tmp/infracost-out.json --format table
-          curl -L -s -o /usr/local/bin/opa https://openpolicyagent.org/downloads/latest/opa_linux_amd64_static
-          chmod +x /usr/local/bin/opa
           opa eval --format pretty -i /tmp/infracost-out.json -d policies/finops_guardrails.rego "data.infracost.deny"
           opa eval --fail -i /tmp/infracost-out.json -d policies/finops_guardrails.rego "data.infracost.allow" > /dev/null

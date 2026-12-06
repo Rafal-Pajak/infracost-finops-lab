@@ -8,9 +8,19 @@ get_cost(res) := to_number(res.monthlyCost) if {
   res.monthly_cost
 }
 
+# Breakdown resources (projects[i].breakdown.resources[j]) are owned by Rule 1B.
+# Rule 1A must skip them, otherwise a single expensive resource yields two
+# deny messages (one per rule).
+is_breakdown_resource_path(path) if {
+  path[0] == "projects"
+  path[2] == "breakdown"
+  path[3] == "resources"
+}
+
 # Rule 1A: $80/month limit per single resource (Infracost CLI v2 format - local)
 deny contains msg if {
-  walk(input, [_, res])
+  walk(input, [path, res])
+  not is_breakdown_resource_path(path)
   is_object(res)
   res.resourceType
   res.name
