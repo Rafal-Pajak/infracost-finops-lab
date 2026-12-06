@@ -11,7 +11,7 @@ All changes to Terraform modules, OPA policies, or the FOCUS 1.0 showback engine
 
 ## 2. Running Test Suites Locally
 
-Run OPA policy unit tests (15 tests):
+Run OPA policy unit tests (20 tests):
 
     opa test policies/ -v
 

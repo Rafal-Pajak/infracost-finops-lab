@@ -121,3 +121,43 @@ test_project_exactly_150_allowed if {
 test_empty_input_allowed if {
   infracost.allow with input as {"projects": []}
 }
+
+# --- Soft Warning (warn) Tests ---
+
+test_v2_resource_at_50_no_warn if {
+  inp := {"projects": [{"name": "aws", "resources": [
+    {"name": "aws_instance.mid", "resourceType": "aws_instance", "monthlyCost": "50.00"},
+  ]}]}
+  count(infracost.warn) == 0 with input as inp
+  infracost.allow with input as inp
+}
+
+test_v2_resource_at_65_warns_but_allows if {
+  inp := {"projects": [{"name": "aws", "resources": [
+    {"name": "aws_instance.mid", "resourceType": "aws_instance", "monthlyCost": "65.00"},
+  ]}]}
+  count(infracost.warn) == 1 with input as inp
+  infracost.allow with input as inp
+}
+
+test_breakdown_resource_at_65_single_warn if {
+  inp := {"projects": [{"name": "azure", "breakdown": {"resources": [
+    {"name": "azurerm_virtual_machine.mid", "resourceType": "azurerm_virtual_machine", "monthlyCost": "65.00"},
+  ]}}]}
+  count(infracost.warn) == 1 with input as inp
+  infracost.allow with input as inp
+}
+
+test_resource_above_80_denies_without_duplicate_warn if {
+  inp := {"projects": [{"name": "aws", "resources": [
+    {"name": "aws_instance.big", "resourceType": "aws_instance", "monthlyCost": "85.00"},
+  ]}]}
+  count(infracost.deny) == 1 with input as inp
+  count(infracost.warn) == 0 with input as inp
+}
+
+test_project_at_125_warns_but_allows if {
+  inp := {"projects": [{"name": "gcp", "monthlyCost": "125.00"}]}
+  count(infracost.warn) == 1 with input as inp
+  infracost.allow with input as inp
+}

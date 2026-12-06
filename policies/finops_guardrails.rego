@@ -8,16 +8,15 @@ get_cost(res) := to_number(res.monthlyCost) if {
   res.monthly_cost
 }
 
-# Breakdown resources (projects[i].breakdown.resources[j]) are owned by Rule 1B.
-# Rule 1A must skip them, otherwise a single expensive resource yields two
-# deny messages (one per rule).
+# Breakdown resources (projects[i].breakdown.resources[j]) are owned by Rule 1B / 4B.
+# Rule 1A / 4A must skip them, otherwise a single resource yields two messages.
 is_breakdown_resource_path(path) if {
   path[0] == "projects"
   path[2] == "breakdown"
   path[3] == "resources"
 }
 
-# Rule 1A: $80/month limit per single resource (Infracost CLI v2 format - local)
+# Rule 1A: $80/month hard limit per single resource (Infracost CLI v2 format - local)
 deny contains msg if {
   walk(input, [path, res])
   not is_breakdown_resource_path(path)
@@ -32,7 +31,7 @@ deny contains msg if {
   )
 }
 
-# Rule 1B: $80/month limit per single resource (Infracost CLI v0.10.x format - GitHub Actions)
+# Rule 1B: $80/month hard limit per single resource (Infracost CLI v0.10.x format - GitHub Actions)
 deny contains msg if {
   some project in input.projects
   some res in project.breakdown.resources
@@ -44,7 +43,7 @@ deny contains msg if {
   )
 }
 
-# Rule 2: $150/month budget limit per project
+# Rule 2: $150/month hard budget limit per project
 deny contains msg if {
   some project in input.projects
   cost := get_cost(project)
@@ -55,7 +54,48 @@ deny contains msg if {
   )
 }
 
-# Rule 3: Logical gate for CI/CD (returns true only when 0 violations exist)
+# Rule 3: Logical gate for CI/CD (returns true only when 0 deny violations exist)
 allow if {
   count(deny) == 0
+}
+
+# Rule 4A: Soft warning ($50 < cost <= $80) per single resource (Infracost CLI v2 format)
+warn contains msg if {
+  walk(input, [path, res])
+  not is_breakdown_resource_path(path)
+  is_object(res)
+  res.resourceType
+  res.name
+  cost := get_cost(res)
+  cost > 50
+  cost <= 80
+  msg := sprintf(
+    "FINOPS WARNING: Resource '%s' (%s) costs $%v/mo, approaching the $80/mo limit.",
+    [res.name, res.resourceType, cost]
+  )
+}
+
+# Rule 4B: Soft warning ($50 < cost <= $80) per single resource (Infracost CLI breakdown format)
+warn contains msg if {
+  some project in input.projects
+  some res in project.breakdown.resources
+  cost := get_cost(res)
+  cost > 50
+  cost <= 80
+  msg := sprintf(
+    "FINOPS WARNING (CI): Resource '%s' in project '%s' costs $%v/mo, approaching the $80/mo limit.",
+    [res.name, project.name, cost]
+  )
+}
+
+# Rule 5: Soft warning ($110 < cost <= $150) per project
+warn contains msg if {
+  some project in input.projects
+  cost := get_cost(project)
+  cost > 110
+  cost <= 150
+  msg := sprintf(
+    "FINOPS PROJECT WARNING: Project '%s' costs $%v/mo, approaching the $150/mo budget.",
+    [project.name, cost]
+  )
 }
