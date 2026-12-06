@@ -43,8 +43,9 @@ jobs:
 
       - name: Run Infracost Breakdown & OPA Guardrails
         run: |
+          set -euo pipefail
           infracost breakdown --config-file infracost.yml --format json --out-file /tmp/infracost-out.json
           infracost output --path /tmp/infracost-out.json --format table
-          opa eval --format raw -i /tmp/infracost-out.json -d policies/finops_guardrails.rego "data.infracost.warn[]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=FinOps Soft Guardrail::$w"; done
+          opa eval --format raw -i /tmp/infracost-out.json -d policies/finops_guardrails.rego "data.infracost.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=FinOps Soft Guardrail::$w"; done
           opa eval --format pretty -i /tmp/infracost-out.json -d policies/finops_guardrails.rego "data.infracost.deny"
           opa eval --fail -i /tmp/infracost-out.json -d policies/finops_guardrails.rego "data.infracost.allow" > /dev/null
