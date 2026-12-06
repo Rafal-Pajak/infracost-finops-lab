@@ -5,7 +5,7 @@ End-to-end FinOps & Cloud Governance demonstration repository covering **AWS, Az
 ## Three-Layer Operating Model
 
 1. **Layer 1: AI-Assisted Authoring (Local `.claude/` Skills & Bindings)** — Accelerates Rego policy drafting, Terraform cost modeling, and FinOps query authoring during local development.
-2. **Layer 2: Deterministic Shift-Left Gate (Pre-Commit & `finops-gate.yml`)** — Enforces Checkov custom DORA/NIS2 & tagging rules, Infracost multi-cloud cost breakdown, and pinned OPA `v1.1.0` policy guardrails (verified by 15 unit tests) before deployment.
+2. **Layer 2: Deterministic Shift-Left Gate (Pre-Commit & `finops-gate.yml`)** — Enforces Checkov custom DORA/NIS2 & tagging rules, Infracost multi-cloud cost breakdown, and pinned OPA `v1.1.0` policy guardrails (verified by 20 unit tests) before deployment.
 3. **Layer 3: Run-Time FOCUS 1.0 Showback (`focus-showback.yml`)** — Processes FOCUS 1.0 billing exports using zero-dependency Python (`showback_report.py`, verified by 19 unit tests), dynamically allocates shared network pools, detects Month-over-Month anomalies, and publishes reports to GitHub Actions Job Summary.
 
 ## Core Components
@@ -13,12 +13,12 @@ End-to-end FinOps & Cloud Governance demonstration repository covering **AWS, Az
 ### 1. Shift-Left Cost & Policy Enforcement (Pre-Deployment)
 - **Infracost (`infracost.yml` & `infracost-usage.yml`)** – Multi-cloud IaC cost estimation across AWS, Azure, and GCP combining baseline resource pricing with usage-based modeling.
 - **Checkov (`custom_checks/` & `.checkov.yaml`)** – Security and DORA/NIS2 resilience checks alongside mandatory FinOps cost-allocation tags (`Environment`, `Owner`, `CostCenter`).
-- **Open Policy Agent (`policies/finops_guardrails.rego`)** – Deterministic budget guardrails enforced at both single-resource (`$80/mo`) and project (`$150/mo`) thresholds, verified by 15 Rego unit tests (`policies/finops_guardrails_test.rego`).
+- **Open Policy Agent (`policies/finops_guardrails.rego`)** – Deterministic budget guardrails enforced at both single-resource (`$80/mo`) and project (`$200/mo`) thresholds, verified by 20 Rego unit tests (`policies/finops_guardrails_test.rego`).
 - **Azure Consumption Budgets (`azure/budgets.tf`)** – Runtime subscription-level budget alerts (`€40/mo` actual/forecasted thresholds) complementing pre-deployment USD guardrails.
 
 ### 2. Run-Time FOCUS 1.0 Showback & Anomaly Detection (`examples/azure-multisite-finops/`)
 - **Zero-Dependency Showback Engine (`showback_report.py`)** – Standard-library Python processor ingesting FOCUS 1.0 billing data (`EffectiveCost`, `ChargeCategory=Usage`), dynamically discovering sites via `x_SiteID`, and proportionally allocating shared network infrastructure pools (`SHARED`) only to participating sites.
-- **Automated Month-over-Month (MoM) Anomaly Classification** – Flags monthly spend spikes `> +20%` as `SPIKE / ANOMALY` and reductions `< -15%` as `OPTIMIZATION / SAVINGS`.
+- **Automated Month-over-Month (MoM) Anomaly Classification** – Flags monthly spend spikes `> +20%` as `SPIKE / ANOMALY` and reductions `< -20%` as `OPTIMIZATION / SAVINGS`.
 - **Automated Reporting (`focus-showback.yml`)** – Scheduled monthly and push-triggered GitHub Actions workflow running 19 `unittest` checks and publishing Mermaid trend charts and allocation tables directly to `$GITHUB_STEP_SUMMARY`.
 
 ### 3. AI-Assisted Authoring Layer (`.claude/`)
@@ -29,7 +29,7 @@ End-to-end FinOps & Cloud Governance demonstration repository covering **AWS, Az
 | Layer | Tool / Suite | Command | Coverage |
 | :--- | :--- | :--- | :--- |
 | **IaC Security & Tagging** | Checkov + Custom Checks | `checkov -d . --external-checks-dir custom_checks --config-file .checkov.yaml` | DORA/NIS2 resilience & FinOps tags |
-| **Policy Guardrails** | OPA `v1.1.0` (`opa test`) | `opa test policies/ -v` | **15/15 unit tests** (v2/breakdown schemas, boundaries, deduplication) |
+| **Policy Guardrails** | OPA `v1.1.0` (`opa test`) | `opa test policies/ -v` | **20/20 unit tests** (v2/breakdown schemas, boundaries, deduplication) |
 | **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **19/19 unit tests** (dynamic site discovery, shared pool split, MoM anomalies) |
 
 ## Repository Structure
