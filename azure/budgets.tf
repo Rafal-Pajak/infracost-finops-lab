@@ -1,3 +1,9 @@
+# Governance Currency Note:
+# - Azure Consumption Budgets evaluate actual and forecasted spend in the subscription's
+#   billing currency (EUR; here €40/month ≈ $43 USD).
+# - Shift-Left FinOps guardrails (Infracost + OPA in policies/finops_guardrails.rego)
+#   evaluate estimated monthly costs in USD ($80/resource, $150/project across multi-cloud).
+
 data "azurerm_subscription" "current" {}
 
 resource "azurerm_monitor_action_group" "finops_alerts" {
