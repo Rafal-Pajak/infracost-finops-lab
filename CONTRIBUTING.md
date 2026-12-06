@@ -1,0 +1,35 @@
+# Contributing & Local Verification
+
+All changes to Terraform modules, OPA policies, or the FOCUS 1.0 showback engine must pass local deterministic checks before pushing to `main`.
+
+## 1. Prerequisites
+- **Terraform** (`>= 1.6`)
+- **Infracost CLI** (`INFRACOST_API_KEY` configured)
+- **Open Policy Agent (`opa`)** (`v1.1.0` recommended to match `.github/workflows/finops-gate.yml`)
+- **Python 3** (`>= 3.10`, standard library only — no third-party `pip` packages required)
+- **Checkov** & **pre-commit**
+
+## 2. Running Test Suites Locally
+
+Run OPA policy unit tests (15 tests):
+
+    opa test policies/ -v
+
+Run FOCUS showback unit tests (19 tests):
+
+    python3 -m unittest discover -s examples/azure-multisite-finops -v
+
+Regenerate the FOCUS showback summary after modifying `showback_report.py` or `sample-focus-export-6m.csv`:
+
+    python3 examples/azure-multisite-finops/showback_report.py --input examples/azure-multisite-finops/sample-focus-export-6m.csv --output examples/azure-multisite-finops/showback-summary.md
+
+## 3. Pre-Commit Hooks
+
+Install and run the automated local gate (Checkov + Infracost + OPA) across all files:
+
+    pre-commit install
+    pre-commit run --all-files
+
+## 4. AI-Assisted Authoring Guidelines
+- `.claude/BINDINGS.md` and `.claude/skills/` provide local authoring assistance for Rego rules and FinOps workflows.
+- Never introduce LLM runtime dependencies into `.github/workflows/`, `policies/`, or `examples/azure-multisite-finops/showback_report.py` — CI/CD gates must remain strictly deterministic.
