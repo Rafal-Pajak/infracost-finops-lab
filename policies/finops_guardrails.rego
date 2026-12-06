@@ -20,6 +20,7 @@ is_breakdown_resource_path(path) if {
 deny contains msg if {
   walk(input, [path, res])
   not is_breakdown_resource_path(path)
+  not input.projects[path[1]].breakdown
   is_object(res)
   res.resourceType
   res.name
@@ -63,6 +64,7 @@ allow if {
 warn contains msg if {
   walk(input, [path, res])
   not is_breakdown_resource_path(path)
+  not input.projects[path[1]].breakdown
   is_object(res)
   res.resourceType
   res.name
