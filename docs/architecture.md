@@ -77,7 +77,7 @@ The same three gates run in two places. The local hooks give fast feedback, and 
 
 | Gate | Pre-commit (`.pre-commit-config.yaml`) | CI (`finops-gate.yml`) |
 |---|---|---|
-| Security and tagging | `checkov` 3.4.5 in a pre-commit-managed environment, runs on `.tf` changes | `bridgecrewio/checkov-action@v12`, scans `.` |
+| Security and tagging | `checkov` 3.4.14 in a pre-commit-managed environment (same version as the CI image), runs on `.tf` changes | `bridgecrewio/checkov-action@v12`, scans `.` |
 | Cost estimate | `infracost scan .` | `infracost breakdown --config-file infracost.yml` |
 | Policy | `opa eval` on `inspect --json` output | `opa eval` on the breakdown JSON |
 | Permissions | Local | `contents: read`, `pull-requests: write` |
