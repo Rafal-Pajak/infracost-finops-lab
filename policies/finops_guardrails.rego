@@ -44,13 +44,13 @@ deny contains msg if {
   )
 }
 
-# Rule 2: $150/month hard budget limit per project
+# Rule 2: $200/month hard budget limit per project
 deny contains msg if {
   some project in input.projects
   cost := get_cost(project)
-  cost > 150
+  cost > 200
   msg := sprintf(
-    "FINOPS PROJECT BUDGET: Project '%s' costs $%v/mo (limit: $150/mo).",
+    "FINOPS PROJECT BUDGET: Project '%s' costs $%v/mo (limit: $200/mo).",
     [project.name, cost]
   )
 }
@@ -90,14 +90,14 @@ warn contains msg if {
   )
 }
 
-# Rule 5: Soft warning ($110 < cost <= $150) per project
+# Rule 5: Soft warning ($160 < cost <= $200, i.e. 80% of the project budget) per project
 warn contains msg if {
   some project in input.projects
   cost := get_cost(project)
-  cost > 110
-  cost <= 150
+  cost > 160
+  cost <= 200
   msg := sprintf(
-    "FINOPS PROJECT WARNING: Project '%s' costs $%v/mo, approaching the $150/mo budget.",
+    "FINOPS PROJECT WARNING: Project '%s' costs $%v/mo, approaching the $200/mo budget.",
     [project.name, cost]
   )
 }

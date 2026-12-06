@@ -7,7 +7,7 @@ This document describes the architecture of the **Multi-Cloud Shift-Left FinOps 
 | Goal | How it is met |
 |---|---|
 | Know what infrastructure will cost before it is deployed | Infracost prices each Terraform project. |
-| Stop cost overruns in CI | OPA/Rego rules deny resources above $80/month and projects above $150/month. |
+| Stop cost overruns in CI | OPA/Rego rules deny resources above $80/month and projects above $200/month. |
 | Enforce security and tagging standards | Checkov built-in checks plus custom checks (tags, DORA/NIS2 resilience). |
 | Catch problems early | Pre-commit hooks run locally, and a GitHub Actions workflow runs on push and pull request. |
 | Make costs attributable | Mandatory tags or labels (`Environment`, `Owner`, `CostCenter`, plus `SiteID` and `ServiceTier` in the Azure example). |
@@ -77,7 +77,7 @@ The same three gates run in two places. The local hooks give fast feedback, and 
 
 | Gate | Pre-commit (`.pre-commit-config.yaml`) | CI (`finops-gate.yml`) |
 |---|---|---|
-| Security and tagging | `.venv/bin/checkov`, runs on `.tf` changes | `bridgecrewio/checkov-action@v12`, scans `.` |
+| Security and tagging | `checkov` 3.4.5 in a pre-commit-managed environment, runs on `.tf` changes | `bridgecrewio/checkov-action@v12`, scans `.` |
 | Cost estimate | `infracost scan .` | `infracost breakdown --config-file infracost.yml` |
 | Policy | `opa eval` on `inspect --json` output | `opa eval` on the breakdown JSON |
 | Permissions | Local | `contents: read`, `pull-requests: write` |
@@ -87,7 +87,8 @@ The same three gates run in two places. The local hooks give fast feedback, and 
 
 - `deny` collects violations:
   - Rule 1A and 1B: any resource with a monthly cost above $80. Rule 1A reads the local Infracost v2 format, and Rule 1B reads the v0.10.x format used in CI.
-  - Rule 2: any project with a monthly cost above $150.
+  - Rule 2: any project with a monthly cost above $200.
+  - Rule 5 (warn only): any project with a monthly cost above $160 and up to $200.
 - `allow` is true only when `deny` is empty.
 - CI runs `opa eval --fail` on `allow`, so a non-empty `deny` set fails the build.
 
@@ -198,7 +199,7 @@ flowchart LR
 | Level | Limit | Enforced by |
 |---|---|---|
 | Per resource | $80/month | OPA `deny` (rules 1A and 1B) |
-| Per project | $150/month | OPA `deny` (rule 2) |
+| Per project | $200/month | OPA `deny` (rule 2); warn above $160 (rule 5) |
 | Azure subscription | €40/month, with alerts at 50% and 80% | Azure Consumption Budget (runtime alert only) |
 
 ## 8. Known Limitations and Observations
@@ -228,7 +229,7 @@ Resource tags cover dedicated workloads, while shared multi-tenant services requ
 
 ### 10.1 Pre-Deployment (Shift-Left Governance)
 
-- **Cost and policy checks:** `Infracost` prices Terraform changes in CI/CD, `OPA/Rego` (`policies/finops_guardrails.rego`) blocks resources over $80/month and projects over $150/month, and `Checkov` checks DORA/NIS2 resilience baselines.
+- **Cost and policy checks:** `Infracost` prices Terraform changes in CI/CD, `OPA/Rego` (`policies/finops_guardrails.rego`) blocks resources over $80/month and projects over $200/month, and `Checkov` checks DORA/NIS2 resilience baselines.
 - **Tag validation:** Required cost tags (`Environment`, `Owner`, `CostCenter`, plus `SiteID` and `ServiceTier` for multi-site workloads) are checked before deployment.
 
 ### 10.2 Post-Deployment (FOCUS Exports and Shared Cost Allocation)
