@@ -7,21 +7,21 @@ All changes to Terraform modules, OPA policies, or the FOCUS 1.0 showback engine
 - **Infracost CLI** (`INFRACOST_API_KEY` configured)
 - **Open Policy Agent (`opa`)** (`v1.1.0` recommended to match `.github/workflows/finops-gate.yml`)
 - **Python 3** (`>= 3.10`, standard library only — no third-party `pip` packages required)
-- **Checkov** & **pre-commit**
+- **pre-commit** (installs and pins Checkov 3.4.5 itself; no manual `.venv` is needed for the Checkov hook)
 
 ## 2. Running Test Suites Locally
 
-Run OPA policy unit tests (20 tests):
+Run OPA policy unit tests (23 tests):
 
     opa test policies/ -v
 
-Run FOCUS showback unit tests (19 tests):
+Run FOCUS showback unit tests (27 tests):
 
     python3 -m unittest discover -s examples/azure-multisite-finops -v
 
-Regenerate the FOCUS showback summary after modifying `showback_report.py` or `sample-focus-export-6m.csv`:
+Regenerate the FOCUS showback summary after modifying `showback_report.py` or `sample-focus-export-6m.csv` (`--csv` defaults to the sample export; pass it explicitly to use another file):
 
-    python3 examples/azure-multisite-finops/showback_report.py --input examples/azure-multisite-finops/sample-focus-export-6m.csv --output examples/azure-multisite-finops/showback-summary.md
+    python3 examples/azure-multisite-finops/showback_report.py --csv examples/azure-multisite-finops/sample-focus-export-6m.csv --output examples/azure-multisite-finops/showback-summary.md
 
 ## 3. Pre-Commit Hooks
 
