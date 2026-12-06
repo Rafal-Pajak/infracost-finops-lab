@@ -41,3 +41,4 @@ __pycache__/
 .env.*
 !.env.example
 *.binary
+.claude/settings.local.json
