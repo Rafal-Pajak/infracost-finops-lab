@@ -3,8 +3,10 @@ repos:
     hooks:
       - id: checkov-finops-security
         name: Checkov Security & FinOps Tagging Gate
-        entry: .venv/bin/checkov
-        language: system
+        entry: checkov
+        language: python
+        additional_dependencies: ["checkov==3.4.5"]
+        args: ["-d", ".", "--external-checks-dir", "custom_checks", "--config-file", ".checkov.yaml"]
         pass_filenames: false
         files: \.tf$
 
