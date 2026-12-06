@@ -7,7 +7,7 @@ All changes to Terraform modules, OPA policies, or the FOCUS 1.0 showback engine
 - **Infracost CLI** (`INFRACOST_API_KEY` configured)
 - **Open Policy Agent (`opa`)** (`v1.1.0` recommended to match `.github/workflows/finops-gate.yml`)
 - **Python 3** (`>= 3.10`, standard library only — no third-party `pip` packages required)
-- **pre-commit** (installs and pins Checkov 3.4.5 itself; no manual `.venv` is needed for the Checkov hook)
+- **pre-commit** (installs and pins Checkov 3.4.14 itself, matching the CI image; no manual `.venv` is needed for the Checkov hook)
 
 ## 2. Running Test Suites Locally
 
