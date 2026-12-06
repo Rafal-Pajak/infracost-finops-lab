@@ -98,20 +98,20 @@ test_v2_expensive_resource_yields_single_deny if {
 }
 
 # ---------------------------------------------------------------------------
-# Rule 2: per-project budget ($150/mo, strictly greater than denies)
+# Rule 2: per-project budget ($200/mo, strictly greater than denies)
 # ---------------------------------------------------------------------------
 
-test_project_at_149_99_allowed if {
-  infracost.allow with input as project_input("149.99")
+test_project_at_199_99_allowed if {
+  infracost.allow with input as project_input("199.99")
 }
 
-test_project_at_150_01_denied if {
-  not infracost.allow with input as project_input("150.01")
-  count(infracost.deny) == 1 with input as project_input("150.01")
+test_project_at_200_01_denied if {
+  not infracost.allow with input as project_input("200.01")
+  count(infracost.deny) == 1 with input as project_input("200.01")
 }
 
-test_project_exactly_150_allowed if {
-  infracost.allow with input as project_input("150")
+test_project_exactly_200_allowed if {
+  infracost.allow with input as project_input("200")
 }
 
 # ---------------------------------------------------------------------------
@@ -156,8 +156,26 @@ test_resource_above_80_denies_without_duplicate_warn if {
   count(infracost.warn) == 0 with input as inp
 }
 
-test_project_at_125_warns_but_allows if {
-  inp := {"projects": [{"name": "gcp", "monthlyCost": "125.00"}]}
+test_project_at_160_no_warn if {
+  inp := {"projects": [{"name": "gcp", "monthlyCost": "160.00"}]}
+  count(infracost.warn) == 0 with input as inp
+  infracost.allow with input as inp
+}
+
+test_project_at_180_warns_but_allows if {
+  inp := {"projects": [{"name": "gcp", "monthlyCost": "180.00"}]}
   count(infracost.warn) == 1 with input as inp
   infracost.allow with input as inp
+}
+
+test_project_exactly_200_warns_but_allows if {
+  inp := {"projects": [{"name": "gcp", "monthlyCost": "200.00"}]}
+  count(infracost.warn) == 1 with input as inp
+  infracost.allow with input as inp
+}
+
+test_project_at_200_01_denies_without_warn if {
+  inp := {"projects": [{"name": "gcp", "monthlyCost": "200.01"}]}
+  count(infracost.deny) == 1 with input as inp
+  count(infracost.warn) == 0 with input as inp
 }
