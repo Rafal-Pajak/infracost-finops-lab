@@ -54,12 +54,13 @@ class TestSiteShowback(CsvTestCase):
         self.assertEqual(sr.build_report(path)["sites"], ["SITE-A", "SITE-NEW-09"])
 
     def test_direct_cost_and_equal_shared_pool_split(self):
-        # Shared pool is split by Virtual Network cost: A = 30/40, B = 10/40
+        # Shared pool (SHARED rows = 60.0) is split by Virtual Network cost: A = 30/40, B = 10/40
         path = self.write_csv([
             usage_row("2026-01", "Virtual Machines", "SITE-A", 70.0),
             usage_row("2026-01", "Virtual Network", "SITE-A", 30.0),
             usage_row("2026-01", "Virtual Machines", "SITE-B", 5.0),
             usage_row("2026-01", "Virtual Network", "SITE-B", 10.0),
+            usage_row("2026-01", "ExpressRoute", "SHARED", 60.0),
         ])
         report = sr.build_report(path)
         self.assertAlmostEqual(report["latest_direct"]["SITE-A"], 100.0)
@@ -67,23 +68,85 @@ class TestSiteShowback(CsvTestCase):
         self.assertAlmostEqual(report["latest_shared"]["SITE-A"], 45.0)
         self.assertAlmostEqual(report["latest_shared"]["SITE-B"], 15.0)
 
+    def test_shared_pool_is_derived_from_non_site_rows(self):
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Machines", "SITE-A", 10.0),
+            usage_row("2026-01", "ExpressRoute", "SHARED", 36.0),
+            usage_row("2026-01", "Azure Firewall", "", 24.0),
+        ])
+        report = sr.build_report(path)
+        self.assertAlmostEqual(report["shared_pool"], 60.0)
+        self.assertAlmostEqual(sum(report["latest_shared"].values()), 60.0)
+
     def test_shared_pool_is_fully_allocated(self):
-        shares = sr.allocate_shared_pool({"A": 1.0, "B": 2.0, "C": 3.0}, ["A", "B", "C"])
-        self.assertAlmostEqual(sum(shares.values()), sr.SHARED_NETWORK_POOL)
+        shares = sr.allocate_shared_pool({"A": 1.0, "B": 2.0, "C": 3.0}, ["A", "B", "C"], 60.0)
+        self.assertAlmostEqual(sum(shares.values()), 60.0)
+
+    def test_pool_split_keeps_exact_cents_with_largest_remainder(self):
+        # 10.00 across three equal sites cannot split evenly; the cent goes to one site.
+        shares = sr.allocate_shared_pool({"A": 1.0, "B": 1.0, "C": 1.0}, ["A", "B", "C"], 10.0)
+        self.assertEqual(sorted(shares.values()), [3.33, 3.33, 3.34])
+        self.assertEqual(round(sum(shares.values()), 2), 10.00)
 
     def test_site_without_network_cost_gets_no_share(self):
-        shares = sr.allocate_shared_pool({"A": 10.0}, ["A", "B"])
-        self.assertAlmostEqual(shares["A"], sr.SHARED_NETWORK_POOL)
+        shares = sr.allocate_shared_pool({"A": 10.0}, ["A", "B"], 60.0)
+        self.assertAlmostEqual(shares["A"], 60.0)
         self.assertEqual(shares["B"], 0.0)
 
-    def test_no_network_cost_yields_zero_shares(self):
-        self.assertEqual(sr.allocate_shared_pool({}, ["A", "B"]), {"A": 0.0, "B": 0.0})
+    def test_no_network_cost_falls_back_to_direct_cost(self):
+        shares = sr.allocate_shared_pool({}, ["A", "B"], 60.0, site_direct={"A": 30.0, "B": 10.0})
+        self.assertEqual(shares, {"A": 45.0, "B": 15.0})
+
+    def test_no_cost_at_all_splits_equally(self):
+        self.assertEqual(sr.allocate_shared_pool({}, ["A", "B"], 60.0), {"A": 30.0, "B": 30.0})
+
+    def test_shared_cost_without_any_site_raises(self):
+        path = self.write_csv([usage_row("2026-01", "ExpressRoute", "SHARED", 60.0)])
+        with self.assertRaises(ValueError):
+            sr.build_report(path)
 
     def test_empty_csv_raises(self):
         path = self.write_csv([usage_row("2026-01", "Virtual Machines", "SITE-A", 1.0,
                                          category="Purchase")])
         with self.assertRaises(ValueError):
             sr.build_report(path)
+
+
+class TestReconciliation(CsvTestCase):
+    def test_table_total_equals_trend_total_for_latest_month(self):
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Machines", "SITE-A", 70.0),
+            usage_row("2026-01", "Virtual Network", "SITE-A", 30.0),
+            usage_row("2026-01", "Virtual Machines", "SITE-B", 5.0),
+            usage_row("2026-01", "Virtual Network", "SITE-B", 10.0),
+            usage_row("2026-01", "ExpressRoute", "SHARED", 36.0),
+            usage_row("2026-01", "Azure Firewall", "SHARED", 24.0),
+        ])
+        report = sr.build_report(path)
+        table_total = sum(report["latest_direct"][s] + report["latest_shared"][s]
+                          for s in report["sites"])
+        self.assertAlmostEqual(table_total, report["totals"]["2026-01"], places=2)
+        self.assertTrue(report["reconciled"])
+
+    def test_reconciles_when_no_site_has_network_cost(self):
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Machines", "SITE-A", 10.0),
+            usage_row("2026-01", "Virtual Machines", "SITE-B", 20.0),
+            usage_row("2026-01", "ExpressRoute", "SHARED", 7.0),
+        ])
+        report = sr.build_report(path)
+        self.assertTrue(report["reconciled"])
+        self.assertAlmostEqual(report["table_total"], 37.0)
+
+    def test_sample_export_reconciles(self):
+        report = sr.build_report(sr.DEFAULT_CSV_PATH)
+        self.assertTrue(report["reconciled"])
+        self.assertAlmostEqual(report["shared_pool"], 60.0)
+        self.assertAlmostEqual(report["table_total"], report["totals"][report["latest"]], places=2)
+
+    def test_markdown_states_reconciliation(self):
+        md = sr.render_markdown(sr.build_report(sr.DEFAULT_CSV_PATH))
+        self.assertIn("Reconciliation [OK]: allocated total $276.50 = 2026-12 trend total $276.50", md)
 
 
 class TestMoMAnomalies(CsvTestCase):
@@ -97,11 +160,11 @@ class TestMoMAnomalies(CsvTestCase):
     def test_exactly_20_percent_is_not_a_spike(self):
         self.assertEqual(sr.classify_mom(100.0, 120.0)[1], sr.LABEL_NORMAL)
 
-    def test_decrease_beyond_15_percent_is_savings(self):
-        self.assertEqual(sr.classify_mom(100.0, 84.9)[1], sr.LABEL_SAVINGS)
+    def test_decrease_beyond_20_percent_is_savings(self):
+        self.assertEqual(sr.classify_mom(100.0, 79.9)[1], sr.LABEL_SAVINGS)
 
-    def test_decrease_within_15_percent_is_normal(self):
-        self.assertEqual(sr.classify_mom(100.0, 85.0)[1], sr.LABEL_NORMAL)
+    def test_decrease_within_20_percent_is_normal(self):
+        self.assertEqual(sr.classify_mom(100.0, 80.0)[1], sr.LABEL_NORMAL)
         self.assertEqual(sr.classify_mom(100.0, 95.0)[1], sr.LABEL_NORMAL)
 
     def test_no_baseline_is_normal_without_pct(self):
@@ -111,8 +174,8 @@ class TestMoMAnomalies(CsvTestCase):
         path = self.write_csv([
             usage_row("2026-01", "Virtual Machines", "SITE-A", 100.0),
             usage_row("2026-02", "Virtual Machines", "SITE-A", 125.0),  # +25% spike
-            usage_row("2026-03", "Virtual Machines", "SITE-A", 100.0),  # -20% savings
-            usage_row("2026-04", "Virtual Machines", "SITE-A", 95.0),   # -5% normal
+            usage_row("2026-03", "Virtual Machines", "SITE-A", 99.0),   # -20.8% savings
+            usage_row("2026-04", "Virtual Machines", "SITE-A", 95.0),   # -4% normal
         ])
         labels = {e["month"]: e["label"] for e in sr.build_report(path)["mom"]}
         self.assertEqual(labels, {
@@ -124,15 +187,15 @@ class TestMoMAnomalies(CsvTestCase):
     def test_sample_export_flags_expected_months(self):
         report = sr.build_report(sr.DEFAULT_CSV_PATH)
         labels = {e["month"]: e["label"] for e in report["mom"]}
-        # 2026-11 is +13.7% overall (below the 20% threshold); 2026-12 is -19.1%
+        # With SHARED rows included: 2026-11 is +10.9% overall, 2026-12 is -15.6% (both within 20%)
         self.assertEqual(labels["2026-11"], sr.LABEL_NORMAL)
-        self.assertEqual(labels["2026-12"], sr.LABEL_SAVINGS)
+        self.assertEqual(labels["2026-12"], sr.LABEL_NORMAL)
         self.assertEqual(report["sites"], ["SITE-GDN-04", "SITE-KRK-01", "SITE-LDN-03", "SITE-WAW-02"])
 
 
 class TestDynamicYAxis(CsvTestCase):
     def test_upper_bound_rounds_up_strictly_above_max(self):
-        self.assertEqual(sr.y_axis_upper_bound(267.55), 300)
+        self.assertEqual(sr.y_axis_upper_bound(327.55), 350)
         self.assertEqual(sr.y_axis_upper_bound(250.0), 300)
         self.assertEqual(sr.y_axis_upper_bound(49.99), 50)
         self.assertEqual(sr.y_axis_upper_bound(0.0), 50)
@@ -142,9 +205,9 @@ class TestDynamicYAxis(CsvTestCase):
         md = sr.render_markdown(sr.build_report(path))
         self.assertIn('y-axis "Effective Cost (USD)" 0 --> 100', md)
 
-    def test_sample_report_axis_is_300(self):
+    def test_sample_report_axis_is_350(self):
         md = sr.render_markdown(sr.build_report(sr.DEFAULT_CSV_PATH))
-        self.assertIn('y-axis "Effective Cost (USD)" 0 --> 300', md)
+        self.assertIn('y-axis "Effective Cost (USD)" 0 --> 350', md)
 
 
 class TestInputNotMutated(CsvTestCase):

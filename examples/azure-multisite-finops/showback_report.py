@@ -13,11 +13,10 @@ BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_CSV_PATH = BASE_DIR / "sample-focus-export-6m.csv"
 DEFAULT_MD_PATH = BASE_DIR / "showback-summary.md"
 
-SHARED_NETWORK_POOL = 60.00  # Monthly shared ExpressRoute / Firewall pool ($)
 NETWORK_SERVICE = "Virtual Network"
 NON_SITE_IDS = frozenset({"", "SHARED"})  # Shared-pool / unallocated rows, never a site
 SPIKE_THRESHOLD = 0.20      # MoM increase above +20%  -> SPIKE / ANOMALY
-SAVINGS_THRESHOLD = 0.15    # MoM decrease below -15%  -> OPTIMIZATION / SAVINGS
+SAVINGS_THRESHOLD = 0.20    # MoM decrease below -20%  -> OPTIMIZATION / SAVINGS
 Y_AXIS_STEP = 50            # Mermaid Y-axis upper bound is rounded to this step
 
 LABEL_SPIKE = "SPIKE / ANOMALY"
@@ -46,15 +45,36 @@ def is_site(site_id):
     return site_id.upper() not in NON_SITE_IDS
 
 
-def allocate_shared_pool(site_net, sites, pool=SHARED_NETWORK_POOL):
-    """Split the pool pro rata by each site's Virtual Network cost.
+def allocate_shared_pool(site_net, sites, pool, site_direct=None):
+    """Split `pool` across `sites`. The shares sum to exactly `pool` (to the cent).
 
-    Shares sum to the full pool whenever at least one site has network cost.
+    Weight basis, in order of preference:
+      1. Virtual Network cost per site (`site_net`),
+      2. direct cost per site (`site_direct`), if no site has network cost,
+      3. an equal split, if neither basis has any cost.
+    Cents are distributed with the largest-remainder method, so no money is lost to rounding.
     """
-    total_net = sum(site_net.get(s, 0.0) for s in sites)
-    if total_net <= 0:
-        return {s: 0.0 for s in sites}
-    return {s: pool * site_net.get(s, 0.0) / total_net for s in sites}
+    sites = list(sites)
+    if not sites:
+        if round(pool, 2) > 0:
+            raise ValueError("Shared pool has cost but there are no sites to allocate it to")
+        return {}
+
+    weights = [site_net.get(s, 0.0) for s in sites]
+    if sum(weights) <= 0 and site_direct is not None:
+        weights = [site_direct.get(s, 0.0) for s in sites]
+    if sum(weights) <= 0:
+        weights = [1.0] * len(sites)
+
+    total_weight = sum(weights)
+    cents = round(pool * 100)
+    raw = [cents * w / total_weight for w in weights]
+    shares = [int(x) for x in raw]
+    leftover = cents - sum(shares)
+    by_fraction = sorted(range(len(sites)), key=lambda i: raw[i] - shares[i], reverse=True)
+    for i in by_fraction[:leftover]:
+        shares[i] += 1
+    return {s: shares[i] / 100 for i, s in enumerate(sites)}
 
 
 def classify_mom(prev_total, cur_total):
@@ -81,6 +101,7 @@ def build_report(csv_path=DEFAULT_CSV_PATH):
 
     totals = defaultdict(float)
     billed = defaultdict(float)
+    shared = defaultdict(float)  # Non-site rows (SHARED / empty x_SiteID) = the shared pool
     site_direct = defaultdict(lambda: defaultdict(float))
     site_net = defaultdict(lambda: defaultdict(float))
     sites = set()
@@ -89,6 +110,7 @@ def build_report(csv_path=DEFAULT_CSV_PATH):
         totals[m] += r["effective"]
         billed[m] += r["billed"]
         if not is_site(r["site"]):
+            shared[m] += r["effective"]
             continue
         sites.add(r["site"])
         site_direct[m][r["site"]] += r["effective"]
@@ -99,7 +121,11 @@ def build_report(csv_path=DEFAULT_CSV_PATH):
     latest = months[-1]
     sites = sorted(sites)
     latest_direct = {s: site_direct[latest].get(s, 0.0) for s in sites}
-    latest_shared = allocate_shared_pool(site_net[latest], sites)
+    latest_shared = allocate_shared_pool(
+        site_net[latest], sites, shared[latest], site_direct=site_direct[latest]
+    )
+    table_total = round(sum(latest_direct.values()) + sum(latest_shared.values()), 2)
+    trend_total = round(totals[latest], 2)
 
     mom = []
     for prev, cur in zip(months, months[1:]):
@@ -121,6 +147,10 @@ def build_report(csv_path=DEFAULT_CSV_PATH):
         "sites": sites,
         "latest_direct": latest_direct,
         "latest_shared": latest_shared,
+        "shared_pool": shared[latest],
+        "table_total": table_total,
+        "trend_total": trend_total,
+        "reconciled": table_total == trend_total,
         "mom": mom,
         "mom_by_month": {e["month"]: e for e in mom},
         "max_total": max_total,
@@ -140,6 +170,15 @@ def month_note(entry):
     return note
 
 
+def reconciliation_line(report):
+    status = "OK" if report["reconciled"] else "MISMATCH"
+    return (
+        f"Reconciliation [{status}]: allocated total ${report['table_total']:.2f} "
+        f"= {report['latest']} trend total ${report['trend_total']:.2f} "
+        f"(shared pool ${report['shared_pool']:.2f} from non-site rows)"
+    )
+
+
 def print_terminal(report):
     max_total = report["max_total"] or 1.0
     print("\n=== 6-MONTH FOCUS EFFECTIVE COST TREND (ASCII) ===")
@@ -156,6 +195,7 @@ def print_terminal(report):
         d = report["latest_direct"][s]
         sh = report["latest_shared"][s]
         print(f"{s:<14} {d:>12.2f} {sh:>16.2f} {d + sh:>12.2f}")
+    print(reconciliation_line(report))
 
 
 def render_markdown(report):
@@ -198,6 +238,7 @@ def render_markdown(report):
         d = report["latest_direct"][s]
         sh = report["latest_shared"][s]
         lines.append(f"| `{s}` | ${d:.2f} | ${sh:.2f} | **${d + sh:.2f}** |")
+    lines += ["", f"*{reconciliation_line(report)}.*"]
     return "\n".join(lines) + "\n"
 
 
