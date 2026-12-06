@@ -65,3 +65,15 @@ BillingPeriodStart,ProviderName,ServiceName,ResourceId,ChargeCategory,BilledCost
 2026-12-01,Azure,Virtual Machines,vm-gdn-core-01,Usage,54.00,45.90,CC-4400,SITE-GDN-04,prod,tier-1
 2026-12-01,Azure,Virtual Network,vnet-gdn-hub,Usage,24.20,24.20,CC-4400,SITE-GDN-04,prod,tier-1
 2026-12-01,Azure,Key Vault,kv-gdn-dora-01,Usage,3.55,3.55,CC-4400,SITE-GDN-04,prod,tier-1
+2026-07-01,Azure,ExpressRoute,er-shared-hub-01,Usage,36.00,36.00,CC-4000,SHARED,prod,tier-1
+2026-07-01,Azure,Azure Firewall,afw-shared-hub-01,Usage,24.00,24.00,CC-4000,SHARED,prod,tier-1
+2026-08-01,Azure,ExpressRoute,er-shared-hub-01,Usage,36.00,36.00,CC-4000,SHARED,prod,tier-1
+2026-08-01,Azure,Azure Firewall,afw-shared-hub-01,Usage,24.00,24.00,CC-4000,SHARED,prod,tier-1
+2026-09-01,Azure,ExpressRoute,er-shared-hub-01,Usage,36.00,36.00,CC-4000,SHARED,prod,tier-1
+2026-09-01,Azure,Azure Firewall,afw-shared-hub-01,Usage,24.00,24.00,CC-4000,SHARED,prod,tier-1
+2026-10-01,Azure,ExpressRoute,er-shared-hub-01,Usage,36.00,36.00,CC-4000,SHARED,prod,tier-1
+2026-10-01,Azure,Azure Firewall,afw-shared-hub-01,Usage,24.00,24.00,CC-4000,SHARED,prod,tier-1
+2026-11-01,Azure,ExpressRoute,er-shared-hub-01,Usage,36.00,36.00,CC-4000,SHARED,prod,tier-1
+2026-11-01,Azure,Azure Firewall,afw-shared-hub-01,Usage,24.00,24.00,CC-4000,SHARED,prod,tier-1
+2026-12-01,Azure,ExpressRoute,er-shared-hub-01,Usage,36.00,36.00,CC-4000,SHARED,prod,tier-1
+2026-12-01,Azure,Azure Firewall,afw-shared-hub-01,Usage,24.00,24.00,CC-4000,SHARED,prod,tier-1
