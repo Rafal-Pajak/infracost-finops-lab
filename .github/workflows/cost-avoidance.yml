@@ -7,6 +7,7 @@ name: Record Cost Avoidance
 # artifact, so a maintainer can review them and commit `docs/cost-avoidance-*` in the PR.
 
 on:
+  # checkov:skip=CKV_GHA_7: Manual, non-blocking recording only. Inputs reach the shell through env vars (no injection), and the job is read-only and never builds or publishes release artifacts.
   workflow_call:
     inputs:
       pr:
