@@ -18,3 +18,4 @@ Start here if you are a C-Level sponsor, VP Engineering, Finance/FP&A lead, or P
 | [Architecture Overview](architecture.md) | Shift-left FinOps and DevSecOps architecture, repository layout, policy and CI design. |
 | [Client Onboarding Playbook](client-onboarding-playbook.md) | 30-day plan to bring a new client under continuous FinOps governance. |
 | [FOCUS Showback Example](../examples/azure-multisite-finops/README.md) | Run-time FOCUS 1.0 showback, shared-pool allocation and anomaly detection. |
+| [AI & K8s Unit Economics Example](../examples/ai-k8s-unit-economics/) | Shared Kubernetes control-plane allocation, cost per 1k transactions and AI token cost per domain, with FOCUS reconciliation. |
