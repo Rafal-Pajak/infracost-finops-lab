@@ -88,7 +88,7 @@ The first year tends to score highest because the early quick wins (orphaned res
 | **Mechanism** | Cleanup, rightsizing, scheduling and commitment PRs from the [Opportunity Register](opportunity-register.md) | Shift-left gates: `Infracost` prices the PR, `OPA` blocks or warns when a limit is breached (lab limits: `$80/mo` per resource, `$200/mo` per project) |
 | **Evidence** | FOCUS `EffectiveCost` vs. the pre-change baseline | The `Infracost` cost delta on the pull request, recorded in the PR template's cost-impact section |
 | **Visible on the invoice?** | Yes | **No**, which is why it needs its own ledger |
-| **Lab baseline** | `$430/mo` (`$5,160/yr`) Realised | No automated tally yet (see below) |
+| **Lab baseline** | `$430/mo` (`$5,160/yr`) Realised | Tracked in the [Cost Avoidance Summary](cost-avoidance-summary.md) (see below) |
 
 **Cost avoidance method (illustrative):** a PR proposes a resource estimated at `$140/mo`. The `$80/mo` guardrail blocks it, and the team redesigns it at `$60/mo`. Avoided cost is `$80/mo`, or `$960` over 12 months.
 
@@ -97,7 +97,7 @@ Rules that keep the number credible:
 1. Count only changes that were genuinely going to ship, with the Infracost delta as evidence.
 2. Cap the benefit period (for example 12 months) and agree the method with Finance up front.
 3. Report avoidance **separately** from Realised savings. Never add it to the invoice-based figures without labelling it.
-4. The lab does not yet tally avoided cost automatically. Record the PR's estimated monthly delta and review the tally in the monthly showback.
+4. Record each blocked or revised PR with `scripts/record_cost_avoidance.py` (or the non-blocking `cost-avoidance.yml` workflow). It writes the [ledger](cost-avoidance-ledger.json) and the [Cost Avoidance Summary](cost-avoidance-summary.md), which is the live proof of this measurement. Review the tally in the monthly showback. The seed entries there are illustrative, not measured savings.
 
 ---
 

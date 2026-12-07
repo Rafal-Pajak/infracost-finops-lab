@@ -193,6 +193,75 @@ class TestMoMAnomalies(CsvTestCase):
         self.assertEqual(report["sites"], ["SITE-GDN-04", "SITE-KRK-01", "SITE-LDN-03", "SITE-WAW-02"])
 
 
+class TestGranularAnomalies(CsvTestCase):
+    def test_needs_both_percent_and_dollar_threshold(self):
+        self.assertTrue(sr.classify_granular(20.0, 35.01)[2])
+        self.assertFalse(sr.classify_granular(20.0, 35.0)[2])   # delta exactly $15.00
+        self.assertFalse(sr.classify_granular(100.0, 125.0)[2])  # exactly +25%
+        self.assertFalse(sr.classify_granular(2.0, 10.0)[2])     # +400% but only $8
+        self.assertFalse(sr.classify_granular(100.0, 80.0)[2])   # decreases never alert
+
+    def test_no_baseline_never_alerts(self):
+        self.assertEqual(sr.classify_granular(0.0, 50.0), (None, 50.0, False))
+
+    def test_resource_spike_is_caught_while_account_total_is_normal(self):
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Network", "SITE-A", 20.0),
+            usage_row("2026-01", "Virtual Machines", "SITE-B", 180.0),
+            usage_row("2026-02", "Virtual Network", "SITE-A", 50.0),   # +150%, +$30
+            usage_row("2026-02", "Virtual Machines", "SITE-B", 180.0),
+        ])
+        report = sr.build_report(path)
+        self.assertEqual(report["mom"][0]["label"], sr.LABEL_NORMAL)  # +15% account-wide
+        levels = {a["level"] for a in report["granular_alerts"]}
+        self.assertEqual(levels, {sr.LEVEL_SITE, sr.LEVEL_RESOURCE})
+        alert = next(a for a in report["granular_alerts"] if a["level"] == sr.LEVEL_RESOURCE)
+        self.assertEqual(alert["site"], "SITE-A")
+        self.assertEqual(alert["account_label"], sr.LABEL_NORMAL)
+        self.assertAlmostEqual(alert["delta"], 30.0)
+
+    def test_stable_and_small_lines_raise_no_alert(self):
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Machines", "SITE-A", 100.0),
+            usage_row("2026-01", "Key Vault", "SITE-A", 2.0),
+            usage_row("2026-02", "Virtual Machines", "SITE-A", 105.0),
+            usage_row("2026-02", "Key Vault", "SITE-A", 9.0),  # +350% but only +$7
+        ])
+        self.assertEqual(sr.build_report(path)["granular_alerts"], [])
+
+    def test_shared_pool_resources_alert_but_not_as_a_site(self):
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Machines", "SITE-A", 100.0),
+            usage_row("2026-01", "Azure Firewall", "SHARED", 20.0),
+            usage_row("2026-02", "Virtual Machines", "SITE-A", 100.0),
+            usage_row("2026-02", "Azure Firewall", "SHARED", 50.0),
+        ])
+        alerts = sr.build_report(path)["granular_alerts"]
+        self.assertEqual([a["level"] for a in alerts], [sr.LEVEL_RESOURCE])
+
+    def test_sample_export_catches_november_vnet_waw_prod(self):
+        report = sr.build_report(sr.DEFAULT_CSV_PATH)
+        nov = [a for a in report["granular_alerts"] if a["month"] == "2026-11"]
+        res = next(a for a in nov if a["level"] == sr.LEVEL_RESOURCE)
+        self.assertIn("vnet-waw-prod", res["name"])
+        self.assertAlmostEqual(res["prev_cost"], 20.40)
+        self.assertAlmostEqual(res["cur_cost"], 49.80)
+        self.assertEqual(res["account_label"], sr.LABEL_NORMAL)
+        self.assertTrue(any(a["level"] == sr.LEVEL_SITE and a["site"] == "SITE-WAW-02" for a in nov))
+
+    def test_markdown_has_granular_section(self):
+        md = sr.render_markdown(sr.build_report(sr.DEFAULT_CSV_PATH))
+        self.assertIn("## Granular Site & Resource Alerts", md)
+        self.assertIn("vnet-waw-prod", md)
+
+    def test_markdown_states_when_no_alerts(self):
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Machines", "SITE-A", 100.0),
+            usage_row("2026-02", "Virtual Machines", "SITE-A", 101.0),
+        ])
+        self.assertIn("No granular site or resource alerts", sr.render_markdown(sr.build_report(path)))
+
+
 class TestDynamicYAxis(CsvTestCase):
     def test_upper_bound_rounds_up_strictly_above_max(self):
         self.assertEqual(sr.y_axis_upper_bound(327.55), 350)

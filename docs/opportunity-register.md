@@ -6,7 +6,7 @@ This register tracks identified cloud cost optimisation opportunities, estimated
 
 ## Summary Metrics (Current Cycle)
 - **Total Identified Monthly Savings:** `$1,420.00 / mo` (`$17,040.00 / yr` annualized)
-- **Approved & In-Progress:** `$610.00 / mo`
+- **Approved & In-Progress:** `$540.00 / mo`
 - **Realised to Date:** `$430.00 / mo`
 
 ---

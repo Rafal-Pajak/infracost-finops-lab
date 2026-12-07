@@ -23,7 +23,7 @@
 
 - **Cash vs. effective:** The cash charge (`BilledCost`) for December is `$284.60`. The Savings Plan benefit lowers the effective cost by `$8.10` to `$276.50`.
 - **Forecast risk:** If November's network charge for `SITE-WAW-02` recurs (`$49.80` vs. `$19.50` in December), the month would reach about `$306.80` (`+7.1%` vs. reference, outside the target).
-- **Watch item:** November's `+10.9%` total jump stayed below the `+20%` anomaly threshold and was classed `NORMAL`, although one site's network line (`vnet-waw-prod`) rose about 144% (`$20.40` to `$49.80`). Site-level or resource-level thresholds would catch this earlier.
+- **Watch item:** November's `+10.9%` total jump stayed below the `+20%` anomaly threshold and was classed `NORMAL`, although one site's network line (`vnet-waw-prod`) rose about 144% (`$20.40` to `$49.80`). `showback_report.py` now catches this automatically: its granular alerts (a site or resource line up more than `25%` MoM and more than `$15.00`) flag `vnet-waw-prod` and `SITE-WAW-02` for November (see [Granular Site & Resource Alerts](./showback-summary.md#granular-site--resource-alerts)).
 
 ## 2. Site-by-Site Comparison (December)
 
@@ -77,4 +77,4 @@ Only `30%` of the identified value is realised. The largest remaining item, `OPT
 
 ## Learn More
 
-[Business Value & Tangible Benefits](../../docs/business-value-and-tangible-benefits.md) · [Opportunity Register](../../docs/opportunity-register.md) · [Showback Summary](./showback-summary.md) · [Module README](./README.md)
+[Business Value & Tangible Benefits](../../docs/business-value-and-tangible-benefits.md) · [Opportunity Register](../../docs/opportunity-register.md) · [Cost Avoidance Summary](../../docs/cost-avoidance-summary.md) · [Showback Summary](./showback-summary.md) · [Module README](./README.md)
