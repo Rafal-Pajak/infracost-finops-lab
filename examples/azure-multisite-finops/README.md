@@ -8,5 +8,6 @@ This module demonstrates the **closed-loop FinOps lifecycle** across four enterp
 - **`sample-focus-export-6m.csv`** — 6-month (Jul–Dec 2026) FOCUS 1.0 compliant dataset featuring canonical columns (`BillingPeriodStart`, `ProviderName`, `ServiceName`, `ResourceId`, `ChargeCategory`, `BilledCost`, `EffectiveCost`) and custom `x_*` allocation dimensions.
 - **`showback_report.py`** — Zero-dependency Python engine that ingests FOCUS exports, separates cash `BilledCost` from amortized `EffectiveCost` (Savings Plan tracking), detects spend anomalies, allocates shared platform networking pools (`$60/mo`), and renders both an ASCII terminal chart and a Mermaid Markdown report.
 - **`showback-summary.md`** — Auto-generated Docs-as-Code report containing a Mermaid `xychart-beta` spend trend and the latest monthly showback breakdown.
+- **`executive-brief.md`** — One-page C-level / CFO readout of the latest period: budget vs. actuals, site comparison, realised vs. identified savings (see [Opportunity Register](../../docs/opportunity-register.md)) and decisions required.
 
 Run `python3 examples/azure-multisite-finops/showback_report.py` to regenerate the terminal chart and [`showback-summary.md`](./showback-summary.md).
