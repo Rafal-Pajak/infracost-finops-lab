@@ -1,0 +1,93 @@
+name: Remediation PR Generator
+
+# Pull Request-as-a-Service. Deterministic: no LLM, no network access beyond the runner setup.
+# - push / pull_request: runs the unit tests for the generator.
+# - Manual: run a dry-run for one Opportunity Register entry from the Actions tab. It never
+#   commits or opens a PR. The unified diff is published to the job summary and as an
+#   artifact so a maintainer can review it and apply it locally with `--apply`.
+
+on:
+  # checkov:skip=CKV_GHA_7: Manual, read-only dry-run. The input reaches the shell through an env var (no injection), is validated against ^OPT-[0-9]+$, and the job never builds or publishes release artifacts.
+  workflow_dispatch:
+    inputs:
+      opportunity-id:
+        description: Opportunity Register ID, e.g. OPT-001
+        required: true
+        default: OPT-001
+  push:
+    paths:
+      - "scripts/**"
+      - "docs/opportunity-register.md"
+      - ".github/workflows/remediation-pr.yml"
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "docs/opportunity-register.md"
+      - ".github/workflows/remediation-pr.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test remediation generator
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s scripts -v
+
+  dry-run:
+    name: Remediation dry-run (manual, non-blocking)
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Generate dry-run diff
+        env:
+          OPPORTUNITY_ID: ${{ inputs.opportunity-id }}
+        run: |
+          if ! [[ "$OPPORTUNITY_ID" =~ ^OPT-[0-9]+$ ]]; then
+            echo "Invalid opportunity id: expected OPT-<number>" >&2
+            exit 2
+          fi
+          python3 scripts/generate_remediation_pr.py \
+            --opportunity-id "$OPPORTUNITY_ID" --dry-run \
+            --output-patch remediation.patch | tee remediation.txt
+
+      - name: Publish summary
+        env:
+          OPPORTUNITY_ID: ${{ inputs.opportunity-id }}
+        run: |
+          {
+            echo "## Remediation dry-run: ${OPPORTUNITY_ID}"
+            echo
+            echo '```diff'
+            cat remediation.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload patch
+        uses: actions/upload-artifact@v6
+        with:
+          name: remediation-patch
+          path: remediation.patch
+          if-no-files-found: error
