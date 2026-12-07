@@ -1,0 +1,18 @@
+# Documentation Index
+
+## Business Value & Executive Governance
+
+Start here if you are a C-Level sponsor, VP Engineering, Finance/FP&A lead, or Product Manager.
+
+| Document | What it answers |
+| :--- | :--- |
+| [Business Value & Tangible Benefits](business-value-and-tangible-benefits.md) | What does the business get from FinOps? Hard ROI and KPIs, Good vs. Bad Spend, unit economics, the operating cadence, and why continuous FinOps beats a one-time audit. |
+| [Opportunity Register](opportunity-register.md) | Which savings are Identified vs. Realised, and what is their status? |
+
+## Operating & Technical Documentation
+
+| Document | What it covers |
+| :--- | :--- |
+| [Architecture Overview](architecture.md) | Shift-left FinOps and DevSecOps architecture, repository layout, policy and CI design. |
+| [Client Onboarding Playbook](client-onboarding-playbook.md) | 30-day plan to bring a new client under continuous FinOps governance. |
+| [FOCUS Showback Example](../examples/azure-multisite-finops/README.md) | Run-time FOCUS 1.0 showback, shared-pool allocation and anomaly detection. |

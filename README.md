@@ -2,6 +2,10 @@
 
 End-to-end FinOps & Cloud Governance demonstration repository covering **AWS, Azure, and GCP**, designed around a three-layer operating model: **AI-Assisted Authoring**, **Deterministic Shift-Left CI/CD Gates**, and **Run-Time FOCUS 1.0 Showback & Anomaly Detection**.
 
+## Business Value & Executive Governance
+
+What does the business get out of this, and why continuous FinOps instead of a one-time audit? See [docs/business-value-and-tangible-benefits.md](docs/business-value-and-tangible-benefits.md) (ROI & KPIs, Good vs. Bad Spend, operating cadence). All documentation is indexed in [docs/README.md](docs/README.md).
+
 ## Three-Layer Operating Model
 
 1. **Layer 1: AI-Assisted Authoring (Local `.claude/` Skills & Bindings)** — Accelerates Rego policy drafting, Terraform cost modeling, and FinOps query authoring during local development.
