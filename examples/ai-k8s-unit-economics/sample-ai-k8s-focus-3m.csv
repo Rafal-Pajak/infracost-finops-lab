@@ -1,0 +1,31 @@
+BillingPeriodStart,ProviderName,ServiceName,ResourceId,ChargeCategory,BilledCost,EffectiveCost,ConsumedQuantity,ConsumedUnit,CostCenter,ProductDomain,Environment,Tier
+2026-10-01,AWS,Amazon EC2,eks-prod-shared/ng-checkout,Usage,840.96,756.86,2190,Hours,CC-5100,checkout,prod,tier-1
+2026-10-01,AWS,Amazon EC2,eks-prod-shared/ng-search-ai,Usage,700.80,630.72,1825,Hours,CC-5200,search-ai,prod,tier-1
+2026-10-01,AWS,Amazon EC2,eks-prod-shared/ng-analytics,Usage,560.64,504.58,1460,Hours,CC-5300,analytics,prod,tier-2
+2026-10-01,AWS,Amazon EKS,eks-prod-shared/control-plane,Usage,73.00,73.00,730,Hours,CC-5000,SHARED-CONTROL-PLANE,prod,tier-1
+2026-10-01,AWS,Elastic Load Balancing,eks-prod-shared/ingress-alb,Usage,41.60,41.60,730,Hours,CC-5000,SHARED-CONTROL-PLANE,prod,tier-1
+2026-10-01,AWS,Amazon Managed Service for Prometheus,eks-prod-shared/observability,Usage,88.50,88.50,88500,1k_samples,CC-5000,SHARED-CONTROL-PLANE,prod,tier-1
+2026-10-01,AWS,Amazon Bedrock,bedrock/claude-haiku-class/input,Usage,172.80,172.80,216000,1k_tokens,CC-5200,search-ai,prod,tier-1
+2026-10-01,AWS,Amazon Bedrock,bedrock/claude-haiku-class/output,Usage,240.00,240.00,60000,1k_tokens,CC-5200,search-ai,prod,tier-1
+2026-10-01,Azure,Azure OpenAI,aoai/gpt-4.1-mini-assistant/input,Usage,216.00,216.00,108000,1k_tokens,CC-5100,checkout,prod,tier-1
+2026-10-01,Azure,Azure OpenAI,aoai/gpt-4.1-mini-assistant/output,Usage,216.00,216.00,27000,1k_tokens,CC-5100,checkout,prod,tier-1
+2026-11-01,AWS,Amazon EC2,eks-prod-shared/ng-checkout,Usage,854.78,769.30,2226,Hours,CC-5100,checkout,prod,tier-1
+2026-11-01,AWS,Amazon EC2,eks-prod-shared/ng-search-ai,Usage,756.86,681.17,1971,Hours,CC-5200,search-ai,prod,tier-1
+2026-11-01,AWS,Amazon EC2,eks-prod-shared/ng-analytics,Usage,504.58,454.12,1314,Hours,CC-5300,analytics,prod,tier-2
+2026-11-01,AWS,Amazon EKS,eks-prod-shared/control-plane,Usage,73.00,73.00,730,Hours,CC-5000,SHARED-CONTROL-PLANE,prod,tier-1
+2026-11-01,AWS,Elastic Load Balancing,eks-prod-shared/ingress-alb,Usage,43.90,43.90,730,Hours,CC-5000,SHARED-CONTROL-PLANE,prod,tier-1
+2026-11-01,AWS,Amazon Managed Service for Prometheus,eks-prod-shared/observability,Usage,92.30,92.30,92300,1k_samples,CC-5000,SHARED-CONTROL-PLANE,prod,tier-1
+2026-11-01,AWS,Amazon Bedrock,bedrock/claude-haiku-class/input,Usage,260.40,260.40,325500,1k_tokens,CC-5200,search-ai,prod,tier-1
+2026-11-01,AWS,Amazon Bedrock,bedrock/claude-haiku-class/output,Usage,352.80,352.80,88200,1k_tokens,CC-5200,search-ai,prod,tier-1
+2026-11-01,Azure,Azure OpenAI,aoai/gpt-4.1-mini-assistant/input,Usage,255.00,255.00,127500,1k_tokens,CC-5100,checkout,prod,tier-1
+2026-11-01,Azure,Azure OpenAI,aoai/gpt-4.1-mini-assistant/output,Usage,252.00,252.00,31500,1k_tokens,CC-5100,checkout,prod,tier-1
+2026-12-01,AWS,Amazon EC2,eks-prod-shared/ng-checkout,Usage,868.99,782.09,2263,Hours,CC-5100,checkout,prod,tier-1
+2026-12-01,AWS,Amazon EC2,eks-prod-shared/ng-search-ai,Usage,812.93,731.64,2117,Hours,CC-5200,search-ai,prod,tier-1
+2026-12-01,AWS,Amazon EC2,eks-prod-shared/ng-analytics,Usage,616.70,555.03,1606,Hours,CC-5300,analytics,prod,tier-2
+2026-12-01,AWS,Amazon EKS,eks-prod-shared/control-plane,Usage,73.00,73.00,730,Hours,CC-5000,SHARED-CONTROL-PLANE,prod,tier-1
+2026-12-01,AWS,Elastic Load Balancing,eks-prod-shared/ingress-alb,Usage,46.20,46.20,730,Hours,CC-5000,SHARED-CONTROL-PLANE,prod,tier-1
+2026-12-01,AWS,Amazon Managed Service for Prometheus,eks-prod-shared/observability,Usage,97.10,97.10,97100,1k_samples,CC-5000,SHARED-CONTROL-PLANE,prod,tier-1
+2026-12-01,AWS,Amazon Bedrock,bedrock/claude-haiku-class/input,Usage,360.00,360.00,450000,1k_tokens,CC-5200,search-ai,prod,tier-1
+2026-12-01,AWS,Amazon Bedrock,bedrock/claude-haiku-class/output,Usage,489.60,489.60,122400,1k_tokens,CC-5200,search-ai,prod,tier-1
+2026-12-01,Azure,Azure OpenAI,aoai/gpt-4.1-mini-assistant/input,Usage,297.60,297.60,148800,1k_tokens,CC-5100,checkout,prod,tier-1
+2026-12-01,Azure,Azure OpenAI,aoai/gpt-4.1-mini-assistant/output,Usage,288.00,288.00,36000,1k_tokens,CC-5100,checkout,prod,tier-1

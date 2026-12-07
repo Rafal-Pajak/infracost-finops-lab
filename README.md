@@ -26,6 +26,9 @@ What does the business get out of this, and why continuous FinOps instead of a o
 - **Cost reconciliation** – The shared pool is the sum of non-site rows (`SHARED` or empty `x_SiteID`) in the export, not a hard-coded value. The allocated table total is checked against the trend total and printed as a reconciliation line.
 - **Automated Reporting (`focus-showback.yml`)** – Scheduled monthly and push-triggered GitHub Actions workflow running 35 `unittest` checks and publishing Mermaid trend charts and allocation tables directly to `$GITHUB_STEP_SUMMARY`.
 
+### 2b. AI & Shared Kubernetes Unit Economics (`examples/ai-k8s-unit-economics/`)
+- **Unit economics report (`unit_economics_report.py`)** – Standard-library Python that reads a FOCUS 1.0 export and telemetry, allocates the shared Kubernetes control-plane pool by dedicated node cost, and reports cost per 1k transactions and AI token cost per domain. See [examples/ai-k8s-unit-economics/](examples/ai-k8s-unit-economics/) for the sample data, summary and tests.
+
 ### 3. AI-Assisted Authoring Layer (`.claude/`)
 - Local agent bindings and domain skills (`.claude/BINDINGS.md`, `.claude/skills/`) accelerate Rego policy drafting and FinOps workflows during development, while CI/CD enforcement remains **100% deterministic and independent of LLMs**.
 
@@ -37,6 +40,7 @@ What does the business get out of this, and why continuous FinOps instead of a o
 | **Policy Guardrails** | OPA `v1.1.0` (`opa test`) | `opa test policies/ -v` | **23/23 unit tests** (v2/breakdown schemas, boundaries, deduplication, warn bands) |
 | **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **35/35 unit tests** (dynamic site discovery, shared pool split, cost reconciliation, MoM and granular site/resource anomalies) |
 | **Cost Avoidance Ledger** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | Ledger upsert, Infracost JSON parsing, CLI, seed-summary consistency |
+| **AI & K8s Unit Economics** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/ai-k8s-unit-economics -v` | Shared pool allocation, FOCUS reconciliation, unit costs, AI token cost |
 
 ## Repository Structure
 
@@ -50,5 +54,6 @@ What does the business get out of this, and why continuous FinOps instead of a o
     custom_checks/                   # Custom Python Checkov rules (DORA/NIS2 & FinOps tags)
     policies/                        # OPA Rego guardrails & unit test suite
     examples/azure-multisite-finops/ # FOCUS 1.0 showback engine, sample CSV, summary & tests
+    examples/ai-k8s-unit-economics/  # AI & shared Kubernetes unit economics report, sample data & tests
     CONTRIBUTING.md                  # Local development & verification workflow
     README.md
