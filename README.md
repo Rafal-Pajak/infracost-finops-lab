@@ -29,6 +29,9 @@ What does the business get out of this, and why continuous FinOps instead of a o
 ### 2b. AI & Shared Kubernetes Unit Economics (`examples/ai-k8s-unit-economics/`)
 - **Unit economics report (`unit_economics_report.py`)** – Standard-library Python that reads a FOCUS 1.0 export and telemetry, allocates the shared Kubernetes control-plane pool by dedicated node cost, and reports cost per 1k transactions and AI token cost per domain. See [examples/ai-k8s-unit-economics/](examples/ai-k8s-unit-economics/) for the sample data, summary and tests.
 
+### 2c. Automated Remediation PRs (`scripts/generate_remediation_pr.py`)
+- **Pull Request-as-a-Service** – Standard-library Python that parses [`docs/opportunity-register.md`](docs/opportunity-register.md) and generates a deterministic, idempotent Terraform rightsizing change (`--dry-run`, `--apply`, `--output-patch`). It preserves the mandatory FinOps tags and DORA/NIS2 attributes, and refuses to write otherwise. The manual `remediation-pr.yml` workflow publishes the dry-run diff to the job summary. Nothing is committed automatically.
+
 ### 3. AI-Assisted Authoring Layer (`.claude/`)
 - Local agent bindings and domain skills (`.claude/BINDINGS.md`, `.claude/skills/`) accelerate Rego policy drafting and FinOps workflows during development, while CI/CD enforcement remains **100% deterministic and independent of LLMs**.
 
@@ -40,6 +43,7 @@ What does the business get out of this, and why continuous FinOps instead of a o
 | **Policy Guardrails** | OPA `v1.1.0` (`opa test`) | `opa test policies/ -v` | **23/23 unit tests** (v2/breakdown schemas, boundaries, deduplication, warn bands) |
 | **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **35/35 unit tests** (dynamic site discovery, shared pool split, cost reconciliation, MoM and granular site/resource anomalies) |
 | **Cost Avoidance Ledger** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | Ledger upsert, Infracost JSON parsing, CLI, seed-summary consistency |
+| **Remediation PR Generator** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | Register parsing, dry-run diff, idempotent apply, tag and DORA/NIS2 preservation, edge cases |
 | **AI & K8s Unit Economics** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/ai-k8s-unit-economics -v` | Shared pool allocation, FOCUS reconciliation, unit costs, AI token cost |
 
 ## Repository Structure
@@ -48,6 +52,7 @@ What does the business get out of this, and why continuous FinOps instead of a o
     .github/workflows/
       finops-gate.yml                # Shift-Left CI gate (Checkov + Infracost + pinned OPA)
       focus-showback.yml             # Scheduled & push FOCUS 1.0 showback + Job Summary
+      remediation-pr.yml             # Remediation generator tests + manual dry-run diff
     aws/                             # AWS Terraform workloads
     azure/                           # Azure Terraform workloads & Consumption Budgets
     gcp/                             # GCP Terraform workloads

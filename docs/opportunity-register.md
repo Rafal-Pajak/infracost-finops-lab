@@ -23,6 +23,18 @@ This register tracks identified cloud cost optimisation opportunities, estimated
 
 ---
 
+## Automated Remediation PRs (Pull Request-as-a-Service)
+
+Rightsizing entries phrased as "Rightsize ... from `<old>` to `<new>`" can be turned into a deterministic Terraform change by `scripts/generate_remediation_pr.py`. It reads this table, rewrites only the VM `size` attribute, and refuses to write if any tag (`Environment`, `Owner`, `CostCenter`) or DORA/NIS2 attribute would change. It is idempotent and never commits: a human still opens, reviews and merges the PR.
+
+    python3 scripts/generate_remediation_pr.py --opportunity-id OPT-001 --dry-run
+    python3 scripts/generate_remediation_pr.py --opportunity-id OPT-001 --output-patch opt-001.patch
+    python3 scripts/generate_remediation_pr.py --opportunity-id OPT-001 --apply
+
+Entries without a deterministic rule (for example OPT-005, a commercial commitment) exit with `not automatable`. OPT-001 is already **Realised** in `azure/main.tf`, so it reports "Nothing to change". The manual [Remediation PR Generator workflow](../.github/workflows/remediation-pr.yml) publishes the dry-run diff to the job summary. See [CONTRIBUTING.md](../CONTRIBUTING.md#2-running-test-suites-locally) for the tests.
+
+---
+
 ## Status Lifecycle Definitions
 1. **Identified:** Opportunity quantified via billing exports (`FOCUS`) or telemetry (`Azure Monitor` / `Cost Explorer`); pending technical review.
 2. **In Review:** Draft Pull Request created with `Infracost` cost delta, `Checkov`/`OPA` validation, and non-prod test plan.
