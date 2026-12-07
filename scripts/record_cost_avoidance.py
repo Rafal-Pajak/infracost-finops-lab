@@ -118,6 +118,35 @@ def totals(ledger):
             "count": len(ledger["entries"])}
 
 
+HOW_TO_TRIGGER = """
+## How to Test / Trigger Cost Avoidance in GitHub Actions
+
+The [`Record Cost Avoidance`](../.github/workflows/cost-avoidance.yml) workflow (`cost-avoidance.yml`) runs in two ways.
+
+**1. Automatically on push and pull request.** When a change touches `scripts/**`, `docs/cost-avoidance-*` or the workflow file, the `test` job runs the script's unit tests (`python3 -m unittest discover -s scripts -v`). Nothing is recorded in this mode.
+
+**2. Manually, to record avoided spend.** Go to **Actions → Record Cost Avoidance → Run workflow** (`workflow_dispatch`), pick the branch and fill in the inputs. The non-blocking `record` job then runs the script. It never commits.
+
+Sample test inputs:
+
+| Input | Value |
+| :--- | :--- |
+| `pr` | `45` |
+| `resource` | `azurerm_kubernetes_cluster.aks_prod` |
+| `baseline-monthly` | `420.00` |
+| `revised-monthly` | `240.00` |
+| `reason` | `Blocked oversized D8s_v3 node pool via OPA budget policy` |
+
+These inputs avoid `$180.00/mo` (`$2,160.00/yr`). The run is a test: its output lives only in the run, so no sample entry is added to the ledger.
+
+Where to look afterwards:
+
+- **Job Summary:** open the run, then the **Summary** page. The `record` job renders the full summary table there.
+- **Ledger artifact:** at the bottom of the same Summary page, under **Artifacts**, download `cost-avoidance-ledger`. It holds the updated `cost-avoidance-ledger.json` and `cost-avoidance-summary.md`.
+- **Keeping the entry:** copy both files from the artifact into `docs/` and commit them in the PR. To try it locally first, pass `--ledger` and `--summary` paths in `/tmp` so the real ledger stays untouched.
+"""
+
+
 def render_summary(ledger):
     t = totals(ledger)
     lines = [
@@ -146,7 +175,7 @@ def render_summary(ledger):
         )
     if not ledger["entries"]:
         lines.append("| | | | | | | No entries recorded yet. | |")
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + HOW_TO_TRIGGER
 
 
 def save(ledger, ledger_path, summary_path):

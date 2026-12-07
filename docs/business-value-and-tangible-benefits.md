@@ -97,7 +97,7 @@ Rules that keep the number credible:
 1. Count only changes that were genuinely going to ship, with the Infracost delta as evidence.
 2. Cap the benefit period (for example 12 months) and agree the method with Finance up front.
 3. Report avoidance **separately** from Realised savings. Never add it to the invoice-based figures without labelling it.
-4. Record each blocked or revised PR with `scripts/record_cost_avoidance.py` (or the non-blocking `cost-avoidance.yml` workflow). It writes the [ledger](cost-avoidance-ledger.json) and the [Cost Avoidance Summary](cost-avoidance-summary.md), which is the live proof of this measurement. Review the tally in the monthly showback. The seed entries there are illustrative, not measured savings.
+4. Record each blocked or revised PR with `scripts/record_cost_avoidance.py` (or the non-blocking `cost-avoidance.yml` workflow). It writes the [ledger](cost-avoidance-ledger.json) and the [Cost Avoidance Summary](cost-avoidance-summary.md), which is the live proof of this measurement. Review the tally in the monthly showback. To trigger a test run, see [How to Test / Trigger Cost Avoidance in GitHub Actions](cost-avoidance-summary.md#how-to-test--trigger-cost-avoidance-in-github-actions). The seed entries there are illustrative, not measured savings.
 
 ---
 

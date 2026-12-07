@@ -19,6 +19,12 @@ Run FOCUS showback unit tests (35 tests):
 
     python3 -m unittest discover -s examples/azure-multisite-finops -v
 
+Run cost avoidance script tests:
+
+    python3 -m unittest discover -s scripts -v
+
+To trigger the `Record Cost Avoidance` workflow manually, see [How to Test / Trigger Cost Avoidance in GitHub Actions](docs/cost-avoidance-summary.md#how-to-test--trigger-cost-avoidance-in-github-actions).
+
 Regenerate the FOCUS showback summary after modifying `showback_report.py` or `sample-focus-export-6m.csv` (`--csv` defaults to the sample export; pass it explicitly to use another file):
 
     python3 examples/azure-multisite-finops/showback_report.py --csv examples/azure-multisite-finops/sample-focus-export-6m.csv --output examples/azure-multisite-finops/showback-summary.md
