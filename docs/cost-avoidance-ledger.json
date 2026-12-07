@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "pr": "lab-seed-gcp",
+      "resource": "google_compute_instance.app_vm",
+      "baseline_monthly": 73.22,
+      "revised_monthly": 0.0,
+      "avoided_monthly": 73.22,
+      "avoided_annual": 878.64,
+      "reason": "Seed example: GCP VM estimate caught by the Infracost PR gate; change not shipped as proposed",
+      "recorded": "2026-12-07",
+      "illustrative": true
+    },
+    {
+      "pr": "lab-seed-aws",
+      "resource": "aws_nat_gateway.nat",
+      "baseline_monthly": 63.96,
+      "revised_monthly": 0.0,
+      "avoided_monthly": 63.96,
+      "avoided_annual": 767.52,
+      "reason": "Seed example: AWS NAT Gateway estimate caught by the Infracost PR gate; change not shipped as proposed",
+      "recorded": "2026-12-07",
+      "illustrative": true
+    }
+  ]
+}

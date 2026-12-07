@@ -9,6 +9,7 @@ Start here if you are a C-Level sponsor, VP Engineering, Finance/FP&A lead, or P
 | [Business Value & Tangible Benefits](business-value-and-tangible-benefits.md) | What does the business get from FinOps? Hard ROI and KPIs, Good vs. Bad Spend, unit economics, the operating cadence, and why continuous FinOps beats a one-time audit. |
 | [Executive Brief (FOCUS 1.0 readout)](../examples/azure-multisite-finops/executive-brief.md) | One-page CFO summary: budget vs. actuals, site-by-site comparison, savings status and the decisions required. |
 | [Opportunity Register](opportunity-register.md) | Which savings are Identified vs. Realised, and what is their status? |
+| [Cost Avoidance Summary](cost-avoidance-summary.md) | Live proof of Cost Avoidance measurement: spend prevented by blocked or revised PRs, recorded by `scripts/record_cost_avoidance.py`. |
 
 ## Operating & Technical Documentation
 

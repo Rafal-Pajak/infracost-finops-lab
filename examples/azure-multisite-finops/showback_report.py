@@ -17,11 +17,16 @@ NETWORK_SERVICE = "Virtual Network"
 NON_SITE_IDS = frozenset({"", "SHARED"})  # Shared-pool / unallocated rows, never a site
 SPIKE_THRESHOLD = 0.20      # MoM increase above +20%  -> SPIKE / ANOMALY
 SAVINGS_THRESHOLD = 0.20    # MoM decrease below -20%  -> OPTIMIZATION / SAVINGS
+GRANULAR_SPIKE_THRESHOLD = 0.25  # Site / resource MoM increase above +25% ...
+GRANULAR_MIN_DELTA = 15.00       # ... and above this absolute $ increase -> granular alert
 Y_AXIS_STEP = 50            # Mermaid Y-axis upper bound is rounded to this step
 
 LABEL_SPIKE = "SPIKE / ANOMALY"
 LABEL_SAVINGS = "OPTIMIZATION / SAVINGS"
 LABEL_NORMAL = "NORMAL"
+
+LEVEL_SITE = "Site"
+LEVEL_RESOURCE = "Resource"
 
 
 def parse_rows(csv_path):
@@ -35,6 +40,7 @@ def parse_rows(csv_path):
                 "month": raw["BillingPeriodStart"][:7],
                 "site": raw["x_SiteID"].strip(),
                 "service": raw["ServiceName"],
+                "resource": raw["ResourceId"].strip(),
                 "effective": float(raw["EffectiveCost"]),
                 "billed": float(raw["BilledCost"]),
             })
@@ -89,6 +95,48 @@ def classify_mom(prev_total, cur_total):
     return pct, LABEL_NORMAL
 
 
+def classify_granular(prev_total, cur_total,
+                      pct_threshold=GRANULAR_SPIKE_THRESHOLD, min_delta=GRANULAR_MIN_DELTA):
+    """Return (pct_change, delta, is_alert) for one site or resource line.
+
+    An alert needs BOTH a relative jump above `pct_threshold` AND an absolute increase above
+    `min_delta`, so tiny lines doubling in cost do not raise noise. No baseline -> no alert.
+    """
+    if prev_total <= 0:
+        return None, round(cur_total - prev_total, 2), False
+    delta = round(cur_total - prev_total, 2)
+    pct = round((cur_total - prev_total) / prev_total, 6)
+    return pct, delta, pct > pct_threshold and delta > min_delta
+
+
+def detect_granular_alerts(months, site_totals, resource_totals, account_labels):
+    """Scan every month-over-month transition for site-level and resource-level spikes.
+
+    `site_totals[month][site]` and `resource_totals[month][(site, service, resource)]` hold
+    effective cost. `account_labels[month]` is the account-wide classification, reported so a
+    reader can see which alerts were hidden by a NORMAL account total.
+    """
+    alerts = []
+    for prev, cur in zip(months, months[1:]):
+        for level, data in ((LEVEL_SITE, site_totals), (LEVEL_RESOURCE, resource_totals)):
+            for key in sorted(set(data[prev]) & set(data[cur])):
+                pct, delta, is_alert = classify_granular(data[prev][key], data[cur][key])
+                if not is_alert:
+                    continue
+                if level == LEVEL_SITE:
+                    site, name = key, key
+                else:
+                    site, service, resource = key
+                    name = f"{resource} ({service})"
+                alerts.append({
+                    "month": cur, "prev": prev, "level": level, "site": site, "name": name,
+                    "prev_cost": data[prev][key], "cur_cost": data[cur][key],
+                    "delta": delta, "pct": pct,
+                    "account_label": account_labels.get(cur, LABEL_NORMAL),
+                })
+    return alerts
+
+
 def y_axis_upper_bound(max_value, step=Y_AXIS_STEP):
     """Smallest multiple of `step` that is strictly greater than max_value."""
     return (int(max_value // step) + 1) * step
@@ -104,11 +152,13 @@ def build_report(csv_path=DEFAULT_CSV_PATH):
     shared = defaultdict(float)  # Non-site rows (SHARED / empty x_SiteID) = the shared pool
     site_direct = defaultdict(lambda: defaultdict(float))
     site_net = defaultdict(lambda: defaultdict(float))
+    resource_cost = defaultdict(lambda: defaultdict(float))
     sites = set()
     for r in records:
         m = r["month"]
         totals[m] += r["effective"]
         billed[m] += r["billed"]
+        resource_cost[m][(r["site"], r["service"], r["resource"])] += r["effective"]
         if not is_site(r["site"]):
             shared[m] += r["effective"]
             continue
@@ -138,8 +188,16 @@ def build_report(csv_path=DEFAULT_CSV_PATH):
             "amortized": billed[cur] - totals[cur],
         })
 
+    granular_alerts = detect_granular_alerts(
+        months,
+        {m: dict(site_direct[m]) for m in months},
+        {m: dict(resource_cost[m]) for m in months},
+        {e["month"]: e["label"] for e in mom},
+    )
+
     max_total = max(totals.values())
     return {
+        "granular_alerts": granular_alerts,
         "source": Path(csv_path).name,
         "months": months,
         "totals": dict(totals),
@@ -197,6 +255,14 @@ def print_terminal(report):
         print(f"{s:<14} {d:>12.2f} {sh:>16.2f} {d + sh:>12.2f}")
     print(reconciliation_line(report))
 
+    print("\n=== GRANULAR SITE & RESOURCE ALERTS ===")
+    if not report["granular_alerts"]:
+        print("  none")
+    for a in report["granular_alerts"]:
+        print(f"  [!] {a['month']} {a['level']:<8} {a['name']}: ${a['prev_cost']:.2f} -> "
+              f"${a['cur_cost']:.2f} (+${a['delta']:.2f}, {a['pct'] * 100:+.1f}%) "
+              f"| account-wide {a['account_label']}")
+
 
 def render_markdown(report):
     months = report["months"]
@@ -227,6 +293,28 @@ def render_markdown(report):
         pct_txt = "n/a" if e["pct"] is None else f"{e['pct'] * 100:+.1f}%"
         lines.append(f"| `{e['month']}` | `{e['prev']}` | {pct_txt} | **{e['label']}** |")
 
+    lines += [
+        "",
+        "## Granular Site & Resource Alerts",
+        "",
+        f"*Flags any site or resource line rising more than {GRANULAR_SPIKE_THRESHOLD * 100:.0f}% "
+        f"MoM with an increase above ${GRANULAR_MIN_DELTA:.2f}, even when the account-wide total "
+        f"stays within ±{SPIKE_THRESHOLD * 100:.0f}%.*",
+        "",
+    ]
+    if report["granular_alerts"]:
+        lines += [
+            "| Month | Level | Site | Site / Resource | Prior ($) | Current ($) | Delta ($) | MoM Change | Account-wide Class |",
+            "| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | :--- |",
+        ]
+        for a in report["granular_alerts"]:
+            lines.append(
+                f"| `{a['month']}` | {a['level']} | `{a['site']}` | `{a['name']}` | "
+                f"${a['prev_cost']:.2f} | ${a['cur_cost']:.2f} | +${a['delta']:.2f} | "
+                f"{a['pct'] * 100:+.1f}% | {a['account_label']} |"
+            )
+    else:
+        lines.append("No granular site or resource alerts in this period.")
     lines += [
         "",
         f"## Latest Period ({latest}) Showback Allocation",

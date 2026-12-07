@@ -1,0 +1,118 @@
+name: Record Cost Avoidance
+
+# Non-blocking. Records the monthly and annualised spend a blocked or revised PR prevented.
+# - Reusable: call it from another workflow with `uses: ./.github/workflows/cost-avoidance.yml`.
+# - Manual: run it from the Actions tab for a PR that a guardrail blocked or redesigned.
+# It never commits. The updated ledger and summary are published to the job summary and as an
+# artifact, so a maintainer can review them and commit `docs/cost-avoidance-*` in the PR.
+
+on:
+  workflow_call:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: string
+      resource:
+        description: Resource name, e.g. aws_nat_gateway.nat
+        required: true
+        type: string
+      baseline-monthly:
+        description: Blocked monthly estimate (USD)
+        required: true
+        type: string
+      revised-monthly:
+        description: Revised monthly estimate (USD)
+        required: true
+        type: string
+      reason:
+        description: Why the spend was avoided
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+      resource:
+        description: Resource name, e.g. aws_nat_gateway.nat
+        required: true
+      baseline-monthly:
+        description: Blocked monthly estimate (USD)
+        required: true
+      revised-monthly:
+        description: Revised monthly estimate (USD)
+        required: true
+      reason:
+        description: Why the spend was avoided
+        required: true
+  push:
+    paths:
+      - "scripts/**"
+      - "docs/cost-avoidance-*"
+      - ".github/workflows/cost-avoidance.yml"
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "docs/cost-avoidance-*"
+      - ".github/workflows/cost-avoidance.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test cost avoidance script
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s scripts -v
+
+  record:
+    name: Record avoided spend (non-blocking)
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Record cost avoidance
+        env:
+          PR: ${{ inputs.pr }}
+          RESOURCE: ${{ inputs.resource }}
+          BASELINE: ${{ inputs.baseline-monthly }}
+          REVISED: ${{ inputs.revised-monthly }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          python3 scripts/record_cost_avoidance.py \
+            --pr "$PR" --resource "$RESOURCE" \
+            --baseline-monthly "$BASELINE" --revised-monthly "$REVISED" \
+            --reason "$REASON"
+
+      - name: Publish summary
+        run: cat docs/cost-avoidance-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload updated ledger
+        uses: actions/upload-artifact@v6
+        with:
+          name: cost-avoidance-ledger
+          path: |
+            docs/cost-avoidance-ledger.json
+            docs/cost-avoidance-summary.md
+          if-no-files-found: error

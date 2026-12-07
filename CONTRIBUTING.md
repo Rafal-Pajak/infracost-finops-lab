@@ -15,7 +15,7 @@ Run OPA policy unit tests (23 tests):
 
     opa test policies/ -v
 
-Run FOCUS showback unit tests (27 tests):
+Run FOCUS showback unit tests (35 tests):
 
     python3 -m unittest discover -s examples/azure-multisite-finops -v
 
