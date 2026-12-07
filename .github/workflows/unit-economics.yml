@@ -1,0 +1,47 @@
+name: Unit Economics Report
+
+on:
+  schedule:
+    - cron: "0 6 2 * *"   # 06:00 UTC on the 2nd of every month, after the FOCUS export lands
+  workflow_dispatch:
+  push:
+    paths:
+      - "examples/ai-k8s-unit-economics/**"
+      - ".github/workflows/unit-economics.yml"
+  pull_request:
+    paths:
+      - "examples/ai-k8s-unit-economics/**"
+      - ".github/workflows/unit-economics.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-economics:
+    name: Test and generate unit economics report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s examples/ai-k8s-unit-economics -v
+
+      - name: Generate unit economics report
+        run: python3 examples/ai-k8s-unit-economics/unit_economics_report.py --output /tmp/unit-economics-summary.md
+
+      - name: Publish report to job summary
+        run: cat /tmp/unit-economics-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: unit-economics-summary
+          path: /tmp/unit-economics-summary.md
+          if-no-files-found: error

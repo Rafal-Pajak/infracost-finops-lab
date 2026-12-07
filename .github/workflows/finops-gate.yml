@@ -49,3 +49,6 @@ jobs:
           opa eval --format raw -i /tmp/infracost-out.json -d policies/finops_guardrails.rego "data.infracost.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=FinOps Soft Guardrail::$w"; done
           opa eval --format pretty -i /tmp/infracost-out.json -d policies/finops_guardrails.rego "data.infracost.deny"
           opa eval --fail -i /tmp/infracost-out.json -d policies/finops_guardrails.rego "data.infracost.allow" > /dev/null
+          opa eval --format raw -i /tmp/infracost-out.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=AI/K8s Soft Guardrail::$w"; done
+          opa eval --format pretty -i /tmp/infracost-out.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.deny"
+          opa eval --fail -i /tmp/infracost-out.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.allow" > /dev/null

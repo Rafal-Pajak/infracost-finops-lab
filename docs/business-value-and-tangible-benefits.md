@@ -276,6 +276,7 @@ A one-time audit gives you a snapshot. Cloud cost is not static, so the savings 
 | Automated guardrails | OPA/Rego limits (`$80/mo` per resource, `$200/mo` per project) with unit tests | `policies/finops_guardrails.rego` |
 | Tagging and security compliance | Checkov built-in and custom checks | `custom_checks/` |
 | Allocation and showback | FOCUS 1.0 showback engine with shared-pool allocation, reconciliation and MoM anomaly detection | `examples/azure-multisite-finops/README.md` |
+| Unit economics | Shared Kubernetes pool allocation, cost per 1k transactions and AI token cost per domain | [examples/ai-k8s-unit-economics/](../examples/ai-k8s-unit-economics/) |
 | Resilience and compliance | DORA/NIS2 Checkov checks (`CKV_DORA_001`, `CKV_DORA_002`) | `custom_checks/dora_nis2_resilience.py` |
 | Executive readout | One-page FOCUS 1.0 summary for the CFO | [executive-brief.md](../examples/azure-multisite-finops/executive-brief.md) |
 | Savings tracking | Identified → Realised lifecycle | [opportunity-register.md](opportunity-register.md) |

@@ -1,0 +1,10 @@
+BillingPeriodStart,ProductDomain,ActiveTenants,ProcessedTransactions,AiInferences
+2026-10-01,checkout,120,2400000,90000
+2026-10-01,search-ai,85,900000,120000
+2026-10-01,analytics,40,600000,0
+2026-11-01,checkout,126,2760000,150000
+2026-11-01,search-ai,94,1100000,210000
+2026-11-01,analytics,40,580000,0
+2026-12-01,checkout,133,3200000,240000
+2026-12-01,search-ai,108,1450000,360000
+2026-12-01,analytics,41,600000,0
