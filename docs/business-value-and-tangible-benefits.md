@@ -55,7 +55,7 @@ FOCUS (FinOps Open Cost and Usage Specification) gives AWS, Azure and GCP billin
 
 ### 2.4 Identified vs. Realised savings
 
-The [Opportunity Register](opportunity-register.md) is the single source of truth for savings:
+The [Opportunity Register](opportunity-register.md) is the single source of truth for savings. Rightsizing entries can be turned into a reviewable Terraform diff with the [automated remediation PR generator](opportunity-register.md#automated-remediation-prs-pull-request-as-a-service), which cuts engineering effort per PR and keeps tags and DORA/NIS2 attributes intact:
 
 | Status | Meaning | Counts as ROI? |
 | :--- | :--- | :---: |
