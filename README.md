@@ -72,7 +72,8 @@ What does the business get out of this, and why continuous FinOps instead of a o
 | **IaC Configuration** | Terraform `v1.17.2` | `terraform -chdir=<dir> validate` | **4/4 root modules VALID** (`aws`, `azure`, `gcp`, `examples/azure-multisite-finops`) |
 | **IaC Security & Tagging** | Checkov `3.4.5` + Custom Checks | `checkov --config-file .checkov.yaml --external-checks-dir custom_checks --quiet --compact` | **87 TF + 178 GHA passed**, 0 failed |
 | **Policy Guardrails** | OPA (`opa test`) | `opa test policies/ -v` | **46/46 unit tests PASS** |
-| **Unified Python Suite** | Python `unittest` (stdlib) | `python3 scripts/run_tests.py -v` | **129/129 unit tests PASS** (all modules) |
+| **Canonical Cost Contract (`finops_core`)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s finops_core -v` | **10/10 unit tests PASS** (`CostRecord`, currency & schema validation) |
+| **Unified Python Suite** | Python `unittest` (stdlib) | `python3 scripts/run_tests.py -v` | **139/139 unit tests PASS** (all modules) |
 | **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **39/39 unit tests PASS** (incl. negative credits & normalization) |
 | **AI & K8s Unit Economics** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/ai-k8s-unit-economics -v` | **39/39 unit tests PASS** (incl. zero-denominator & credit edge cases) |
 | **Scripts (Avoidance & Remediation)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | **51/51 unit tests PASS** (incl. schema fallback, escaping & AST/block safety) |
@@ -82,8 +83,8 @@ What does the business get out of this, and why continuous FinOps instead of a o
 Platform evolution is governed through small, independently verified Pull Requests:
 
 * **P0.1 (Done):** Baseline commit audit (`b0f9befd`), evidence-backed Capability Matrix, and documentation alignment (`docs/audit-p0-1.md`).
-* **P0.2 (Current):** Unified stdlib test runner (`scripts/run_tests.py`) and 16 boundary/regression tests across all Python engines (129/129 total).
-* **P0.3:** Canonical internal `Cost Record` contract and schema-validated adapters for existing datasets.
+* **P0.2 (Done):** Unified stdlib test runner (`scripts/run_tests.py`) and 16 boundary/regression tests across all Python engines (129/129 total).
+* **P0.3 (Done):** Canonical `CostRecord` contract (`finops_core/`) with exact integer-cent math, USD currency enforcement, and schema-validated FOCUS 1.0 / Infracost JSON adapters (139/139 tests).
 * **P0.4:** PR Cost Diff Gate (`baseline` vs. `proposed` cost delta, currency/completeness checks, and negative policy tests).
 * **P0.5:** Auditable governance decision trail linking revised PRs to verified `Cost Avoidance` without double-counting.
 
