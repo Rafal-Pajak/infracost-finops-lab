@@ -274,5 +274,46 @@ class TestMain(CsvTestCase):
         self.assertIn("# AI & Shared Kubernetes Unit Economics Summary", out.read_text(encoding="utf-8"))
 
 
+class TestRegressionEdgeCases(CsvTestCase):
+    def test_zero_token_quantity_with_ai_cost_returns_none_without_error(self):
+        report = self.report(
+            [ai_row("2026-01", "search-ai", 50.00, tokens_k=0)],
+            [tel_row("2026-01", "search-ai", tenants=10, txns=1000, inferences=500)],
+        )
+        dom = report["by_month"]["2026-01"]["domains"]["search-ai"]
+        self.assertIsNone(dom["unit"]["per_1k_tokens"])
+        self.assertAlmostEqual(dom["unit"]["ai_per_1k_inf"], 100.00)
+
+    def test_negative_credit_adjustment_reconciles_to_the_cent(self):
+        report = self.report(
+            [
+                node_row("2026-01", "checkout", 120.00),
+                node_row("2026-01", "checkout", -19.99),
+                shared_row("2026-01", 30.00),
+            ],
+            [tel_row("2026-01", "checkout", tenants=5, txns=2000, inferences=0)],
+        )
+        self.assertTrue(report["reconciled"])
+        self.assertEqual(report["by_month"]["2026-01"]["effective_total"], 13001)
+
+    def test_equal_split_in_full_report_when_no_domain_has_node_cost(self):
+        rds_row = node_row("2026-01", "checkout", 80.00)
+        rds_row[2] = "Amazon RDS"
+        s3_row = node_row("2026-01", "analytics", 40.00)
+        s3_row[2] = "Amazon S3"
+        report = self.report([rds_row, s3_row, shared_row("2026-01", 10.01)], [])
+        m = report["by_month"]["2026-01"]
+        self.assertEqual(m["domains"]["analytics"]["allocated"] + m["domains"]["checkout"]["allocated"], 1001)
+        self.assertTrue(m["reconciled"])
+
+    def test_multi_month_missing_telemetry_classifies_as_insufficient_data(self):
+        report = self.report(
+            [node_row("2026-01", "checkout", 100.00), node_row("2026-02", "checkout", 150.00)],
+            [],
+        )
+        self.assertEqual(len(report["transitions"]), 1)
+        self.assertEqual(report["transitions"][0]["label"], ue.LABEL_NO_DATA)
+
+
 if __name__ == "__main__":
     unittest.main()
