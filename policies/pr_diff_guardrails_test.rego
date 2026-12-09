@@ -273,3 +273,104 @@ test_missing_has_baseline_defaults_to_baseline_present if {
 	pr_diff.allow with input as p
 	count(pr_diff.warn) == 1 with input as p
 }
+
+# --- P1.2a: single-resource delta guardrail ---
+
+_rc_input(change_type, delta, approved) := {
+	"currency": "USD",
+	"has_baseline": true,
+	"baseline_monthly": 100.0,
+	"proposed_monthly": 100.0,
+	"delta_monthly": 0.0,
+	"approved_delta": approved,
+	"incomplete_resources": 0,
+	"resource_changes": [{
+		"project": "p",
+		"resource": "aws_instance.x",
+		"change_type": change_type,
+		"baseline_monthly": 20.0,
+		"proposed_monthly": 20.0 + delta,
+		"delta_monthly": delta,
+	}],
+}
+
+test_modified_plus_35_denied if {
+	p := _rc_input("modified", 35.0, false)
+	not pr_diff.allow with input as p
+	count(pr_diff.deny) == 1 with input as p
+	some msg in pr_diff.deny with input as p
+	contains(msg, "Sharp cost increase")
+}
+
+test_modified_exactly_30_not_denied if {
+	pr_diff.allow with input as _rc_input("modified", 30.0, false)
+}
+
+test_modified_plus_20_warns_but_allows if {
+	p := _rc_input("modified", 20.0, false)
+	pr_diff.allow with input as p
+	count(pr_diff.warn) == 1 with input as p
+}
+
+test_modified_plus_10_allowed_silently if {
+	p := _rc_input("modified", 10.0, false)
+	pr_diff.allow with input as p
+	count(pr_diff.warn) == 0 with input as p
+}
+
+test_modified_exactly_15_has_no_warning if {
+	count(pr_diff.warn) == 0 with input as _rc_input("modified", 15.0, false)
+}
+
+test_added_plus_45_denied_with_moved_hint if {
+	p := _rc_input("added", 45.0, false)
+	not pr_diff.allow with input as p
+	count(pr_diff.deny) == 1 with input as p
+	some msg in pr_diff.deny with input as p
+	contains(msg, "moved/renamed")
+	contains(msg, "finops-approved-delta")
+}
+
+test_added_plus_25_warns_but_allows if {
+	p := _rc_input("added", 25.0, false)
+	pr_diff.allow with input as p
+	count(pr_diff.warn) == 1 with input as p
+}
+
+test_removed_minus_50_allowed if {
+	p := _rc_input("removed", -50.0, false)
+	pr_diff.allow with input as p
+	count(pr_diff.warn) == 0 with input as p
+}
+
+test_approved_delta_lifts_resource_deny if {
+	p := _rc_input("added", 45.0, true)
+	pr_diff.allow with input as p
+	count(pr_diff.warn) == 0 with input as p
+}
+
+test_approved_delta_does_not_lift_incomplete_with_resource_delta if {
+	p := object.union(_rc_input("modified", 35.0, true), {"incomplete_resources": 1})
+	not pr_diff.allow with input as p
+	count(pr_diff.deny) == 1 with input as p
+}
+
+test_resource_jump_20_to_55_blocked_by_pr_diff_but_below_80_cap if {
+	p := _rc_input("modified", 35.0, false)
+	not pr_diff.allow with input as p
+	p.resource_changes[0].proposed_monthly == 55.0
+}
+
+test_resource_over_80_reports_pr_diff_rule_independently if {
+	p := _rc_input("added", 85.0, false)
+	count(pr_diff.deny) == 1 with input as p
+}
+
+test_missing_resource_changes_is_backward_compatible if {
+	pr_diff.allow with input as {
+		"currency": "USD",
+		"delta_monthly": 0.0,
+		"approved_delta": false,
+		"incomplete_resources": 0,
+	}
+}
