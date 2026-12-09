@@ -51,6 +51,48 @@ class TestEvaluatePrDiff(unittest.TestCase):
             "aws_s3_bucket.logs": "added",
         })
 
+    def test_resource_change_contract_and_delta_semantics(self):
+        base = write_infracost(
+            self.dir / "base.json",
+            [{"name": "p", "breakdown": {"resources": [
+                {"name": "aws_instance.web", "monthlyCost": "20.00"},
+                {"name": "aws_instance.old", "monthlyCost": "50.00"},
+            ]}}],
+        )
+        prop = write_infracost(
+            self.dir / "prop.json",
+            [{"name": "p", "breakdown": {"resources": [
+                {"name": "aws_instance.web", "monthlyCost": "55.00"},
+                {"name": "aws_instance.new", "monthlyCost": "45.00"},
+            ]}}],
+        )
+        diff = epd.evaluate_diff(base, prop)
+        keys = {"project", "resource", "change_type", "baseline_monthly", "proposed_monthly", "delta_monthly"}
+        by_res = {c["resource"]: c for c in diff["resource_changes"]}
+        for c in by_res.values():
+            self.assertEqual(set(c), keys)
+            self.assertIn(c["change_type"], {"added", "modified", "removed"})
+        self.assertEqual(by_res["aws_instance.web"]["delta_monthly"], 35.0)
+        self.assertEqual(by_res["aws_instance.new"]["change_type"], "added")
+        self.assertEqual(by_res["aws_instance.new"]["baseline_monthly"], 0.0)
+        self.assertEqual(by_res["aws_instance.new"]["delta_monthly"], 45.0)
+        self.assertEqual(by_res["aws_instance.old"]["delta_monthly"], -50.0)
+
+    def test_moved_resource_is_removed_plus_added(self):
+        base = write_infracost(
+            self.dir / "base.json",
+            [{"name": "p", "breakdown": {"resources": [{"name": "aws_instance.a", "monthlyCost": "40.00"}]}}],
+        )
+        prop = write_infracost(
+            self.dir / "prop.json",
+            [{"name": "p", "breakdown": {"resources": [{"name": "aws_instance.b", "monthlyCost": "40.00"}]}}],
+        )
+        diff = epd.evaluate_diff(base, prop)
+        by_res = {c["resource"]: c for c in diff["resource_changes"]}
+        self.assertEqual(by_res["aws_instance.a"]["change_type"], "removed")
+        self.assertEqual(by_res["aws_instance.b"]["change_type"], "added")
+        self.assertEqual(by_res["aws_instance.b"]["delta_monthly"], by_res["aws_instance.b"]["proposed_monthly"])
+
     def test_zero_baseline_sets_delta_pct_to_none(self):
         base = write_infracost(self.dir / "base.json", [{"name": "p", "breakdown": {"resources": []}}])
         prop = write_infracost(

@@ -16,7 +16,7 @@ The repository combines implemented deterministic controls, working demonstratio
 | **Multicloud IaC** | `Implemented` | Declarative HCL (`aws/`, `azure/`, `gcp/`) | Verified via `terraform validate` across 4 root modules (`aws`, `azure`, `gcp`, `examples/azure-multisite-finops`) |
 | **IaC Cost Estimation** | `Implemented` | Terraform + usage models (`infracost.yml`) | `finops-gate.yml` runs `infracost breakdown` and feeds JSON output to OPA |
 | **PR Cost Diff Gate** | `Planned` | Not yet implemented | `finops-gate.yml` currently evaluates `breakdown` only; `baseline` vs. `proposed` diff gate is scheduled for `P0.4` |
-| **Policy as Code (FinOps & AI/K8s)** | `Implemented` | Infracost JSON output | `opa test policies/ -v` → **46/46 PASS** (`finops_guardrails.rego` + `ai_k8s_guardrails.rego`) |
+| **Policy as Code (FinOps & AI/K8s)** | `Implemented` | Infracost JSON output | `opa test policies/ -v` → **78/78 PASS** (`finops_guardrails.rego` + `ai_k8s_guardrails.rego`) |
 | **Security & Resilience Controls** | `Implemented` | Terraform & GitHub Actions YAML | `checkov` with `custom_checks/` (DORA/NIS2 & tagging) → **87 TF + 178 GHA checks PASS**, 0 failed |
 | **FOCUS Showback Engine** | `Partial` | Sample CSV (`sample-focus-export-6m.csv`) | `showback_report.py` → **35/35 `unittest` PASS**; shared pool allocation & MoM anomaly detection on sample data |
 | **AI & K8s Unit Economics** | `Partial` | Sample CSVs (`sample-ai-k8s-focus-3m.csv`, telemetry) | `unit_economics_report.py` → **35/35 `unittest` PASS**; cost per 1k transactions & AI token cost on sample data |
@@ -42,7 +42,7 @@ What does the business get out of this, and why continuous FinOps instead of a o
 ## Three-Layer Operating Model
 
 1. **Layer 1: AI-Assisted Authoring (Local `.claude/` Skills & Bindings)** — Accelerates Rego policy drafting, Terraform cost modeling, and FinOps query authoring during local development while keeping CI/CD deterministic.
-2. **Layer 2: Deterministic Shift-Left Gate (Pre-Commit & `finops-gate.yml`)** — Enforces Checkov custom DORA/NIS2 & tagging rules, Infracost multi-cloud cost breakdown, and pinned OPA `v1.1.0` policy guardrails (**46 unit tests**) before deployment.
+2. **Layer 2: Deterministic Shift-Left Gate (Pre-Commit & `finops-gate.yml`)** — Enforces Checkov custom DORA/NIS2 & tagging rules, Infracost multi-cloud cost breakdown, and pinned OPA `v1.1.0` policy guardrails (**78 unit tests**) before deployment.
 3. **Layer 3: Run-Time FOCUS Showback & Unit Economics (`focus-showback.yml`, `unit-economics.yml`)** — Processes sample FOCUS billing exports and business telemetry using zero-dependency Python (`unittest` verified), dynamically allocates shared pools, detects Month-over-Month anomalies, and publishes reports to GitHub Actions Job Summary.
 
 ## Core Components
@@ -50,7 +50,7 @@ What does the business get out of this, and why continuous FinOps instead of a o
 ### 1. Shift-Left Cost & Policy Enforcement (Pre-Deployment)
 * **Infracost (`infracost.yml` & `aws/infracost-usage.yml`)** – Multi-cloud IaC cost estimation across AWS, Azure, and GCP combining baseline resource pricing with usage-based modeling.
 * **Checkov (`custom_checks/` & `.checkov.yaml`)** – Security and DORA/NIS2 resilience checks alongside mandatory FinOps cost-allocation tags (`Environment`, `Owner`, `CostCenter`).
-* **Open Policy Agent (`policies/finops_guardrails.rego` & `policies/ai_k8s_guardrails.rego`)** – Deterministic budget and tagging guardrails enforced at resource and project levels, verified by **46 Rego unit tests**.
+* **Open Policy Agent (`policies/finops_guardrails.rego` & `policies/ai_k8s_guardrails.rego`)** – Deterministic budget and tagging guardrails enforced at resource and project levels, verified by **78 Rego unit tests**.
 * **Azure Consumption Budgets (`azure/budgets.tf`)** – Subscription-level budget alerts (`€40/mo` actual/forecasted thresholds) complementing pre-deployment USD guardrails.
 
 ### 2. FOCUS Showback & Anomaly Detection (`examples/azure-multisite-finops/`)
@@ -71,9 +71,9 @@ What does the business get out of this, and why continuous FinOps instead of a o
 | :--- | :--- | :--- | :--- |
 | **IaC Configuration** | Terraform `v1.17.2` | `terraform -chdir=<dir> validate` | **4/4 root modules VALID** (`aws`, `azure`, `gcp`, `examples/azure-multisite-finops`) |
 | **IaC Security & Tagging** | Checkov `3.4.5` + Custom Checks | `checkov --config-file .checkov.yaml --external-checks-dir custom_checks --quiet --compact` | **87 TF + 178 GHA passed**, 0 failed |
-| **Policy Guardrails** | OPA (`opa test`) | `opa test policies/ -v` | **46/46 unit tests PASS** |
+| **Policy Guardrails** | OPA (`opa test`) | `opa test policies/ -v` | **78/78 unit tests PASS** |
 | **Canonical Cost Contract (`finops_core`)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s finops_core -v` | **10/10 unit tests PASS** (`CostRecord`, currency & schema validation) |
-| **Unified Python Suite** | Python `unittest` (stdlib) | `python3 scripts/run_tests.py -v` | **171/171 unit tests PASS** (all modules, isolated discovery, PR diff hardening & sticky PR comment renderer) |
+| **Unified Python Suite** | Python `unittest` (stdlib) | `python3 scripts/run_tests.py -v` | **173/173 unit tests PASS** (all modules, isolated discovery, PR diff hardening & sticky PR comment renderer) |
 | **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **39/39 unit tests PASS** (incl. negative credits & normalization) |
 | **AI & K8s Unit Economics** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/ai-k8s-unit-economics -v` | **39/39 unit tests PASS** (incl. zero-denominator & credit edge cases) |
 | **Scripts (Avoidance & Remediation)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | **51/51 unit tests PASS** (incl. schema fallback, escaping & AST/block safety) |
@@ -88,6 +88,7 @@ Platform evolution is governed through small, independently verified Pull Reques
 * **P0.4 (Done):** Deterministic PR Cost Diff Gate (`scripts/evaluate_pr_diff.py` + `policies/pr_diff_guardrails.rego`) comparing `baseline` vs. `proposed` Infracost breakdowns with currency/completeness checks (143/143 Python + 56/56 OPA tests).
 * **P1.0 (Done):** PR Diff Gate hardening — isolated test discovery (`scripts/run_tests.py`), incomplete estimate detection (`finops_core`), explicit `has_baseline` state, and `finops-approved-delta` label wiring (153/153 Python + 65/65 OPA tests).
 * **P1.1 (Done):** Sticky PR Cost Diff Bot (`scripts/render_pr_comment.py` + least-privilege `publish-pr-comment` job) posting/updating `ALLOW`/`WARN`/`DENY` OPA verdicts directly on internal PRs while safely falling back to Job Summary on forks (171/171 Python + 65/65 OPA tests).
+* **P1.2a (Done):** Single-resource delta guardrail in the PR Diff Gate — `deny` when one added/modified resource grows by more than $30/mo (unless `finops-approved-delta`; incomplete estimates stay blocking), `warn` for $15–$30/mo, independent of the $80/mo absolute cap (173/173 Python + 78/78 OPA tests).
 * **P0.5:** Auditable governance decision trail linking revised PRs to verified `Cost Avoidance` without double-counting.
 
 ## Repository Structure
@@ -107,7 +108,7 @@ Platform evolution is governed through small, independently verified Pull Reques
     examples/
       ai-k8s-unit-economics/         # AI & shared Kubernetes unit economics engine & sample data
       azure-multisite-finops/        # FOCUS showback engine, sample export, summary & tests
-    policies/                        # OPA Rego guardrails & 46 unit tests
+    policies/                        # OPA Rego guardrails & 78 unit tests
     scripts/                         # Unified test runner, cost avoidance & remediation generators
     infracost.yml                    # Multi-cloud Infracost project configuration
     CONTRIBUTING.md                  # Local development & verification workflow
