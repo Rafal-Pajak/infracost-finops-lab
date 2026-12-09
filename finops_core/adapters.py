@@ -1,6 +1,7 @@
 """Schema-validated adapters mapping FOCUS 1.0 CSV and Infracost JSON into CostRecord."""
 import csv
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 from .models import CostRecord, SchemaValidationError, dollars_to_cents
@@ -101,8 +102,78 @@ def _infer_provider(resource_type):
     return "Unknown"
 
 
-def load_infracost_json(json_path, *, billing_period="estimate", expected_currency="USD"):
-    """Parse an Infracost breakdown/diff JSON file into validated CostRecord instances."""
+# Resource types that legitimately have no cost; a null monthlyCost on these is not an estimation gap.
+ZERO_COST_RESOURCE_TYPES = frozenset({
+    "aws_vpc",
+    "aws_subnet",
+    "aws_security_group",
+    "aws_security_group_rule",
+    "aws_internet_gateway",
+    "aws_route_table",
+    "aws_route_table_association",
+    "azurerm_resource_group",
+    "azurerm_virtual_network",
+    "azurerm_subnet",
+    "azurerm_network_security_group",
+    "google_compute_network",
+    "google_compute_subnetwork",
+    "google_compute_firewall",
+})
+ZERO_COST_RESOURCE_PREFIXES = ("aws_iam_", "azurerm_role_", "google_project_iam", "google_service_account")
+
+
+@dataclass(frozen=True)
+class InfracostAnalysis:
+    """Parsed Infracost JSON: cost records plus completeness metadata."""
+
+    records: list
+    incomplete_resources: int
+    project_count: int
+
+
+def _is_zero_cost_type(res_type):
+    return res_type in ZERO_COST_RESOURCE_TYPES or res_type.startswith(ZERO_COST_RESOURCE_PREFIXES)
+
+
+def _is_blank(value):
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _summary_count(summary, key):
+    value = summary.get(key) if isinstance(summary, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return max(int(value), 0)
+
+
+def _is_incomplete_resource(res, res_type):
+    """True when Infracost marks a resource unsupported/unpriced or has unpriced components."""
+    if res.get("free") is True or res.get("isFree") is True or _is_zero_cost_type(res_type):
+        return False
+    if res.get("isSupported") is False or res.get("isUnpriced") is True:
+        return True
+    if not _is_blank(res.get("monthlyCost", res.get("monthly_cost"))):
+        return False
+    if not _is_blank(res.get("hourlyCost", res.get("hourly_cost"))):
+        return False
+    components = res.get("costComponents")
+    if isinstance(components, list) and len(components) > 0:
+        return any(
+            _is_blank(c.get("monthlyCost")) and _is_blank(c.get("price"))
+            for c in components
+            if isinstance(c, dict)
+        )
+    return False
+
+
+def analyze_infracost_json(json_path, *, billing_period="estimate", expected_currency="USD"):
+    """Parse an Infracost breakdown JSON into records and count incomplete estimates.
+
+    Incomplete = summary.totalUnsupportedResources, plus the larger of
+    summary.totalUnpricedResources and the number of resources that are not free, not a known
+    zero-cost type, and have neither monthlyCost nor hourlyCost. Summaries are read from the
+    top level, falling back to the sum of per-project summaries.
+    """
     path = Path(json_path)
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -116,10 +187,13 @@ def load_infracost_json(json_path, *, billing_period="estimate", expected_curren
 
     top_currency = (payload.get("currency") or expected_currency).strip()
     records = []
+    null_priced = 0
+    project_summaries = []
     for project in payload["projects"]:
         if not isinstance(project, dict):
             raise SchemaValidationError(f"Invalid project entry in '{path.name}'")
         proj_name = (project.get("name") or "").strip()
+        project_summaries.append(project.get("summary"))
         breakdown = project.get("breakdown")
         if isinstance(breakdown, dict) and isinstance(breakdown.get("resources"), list):
             resources = breakdown["resources"]
@@ -132,11 +206,13 @@ def load_infracost_json(json_path, *, billing_period="estimate", expected_curren
             name = (res.get("name") or "").strip()
             if not name:
                 continue
+            res_type = (res.get("resourceType") or name.split(".", 1)[0]).strip()
+            if _is_incomplete_resource(res, res_type):
+                null_priced += 1
             raw_cost = res.get("monthlyCost", res.get("monthly_cost"))
-            if raw_cost is None or (isinstance(raw_cost, str) and not raw_cost.strip()):
+            if _is_blank(raw_cost):
                 continue
             cents = dollars_to_cents(raw_cost, f"{name}.monthlyCost")
-            res_type = (res.get("resourceType") or name.split(".", 1)[0]).strip()
             res_currency = (res.get("currency") or top_currency).strip()
             records.append(
                 CostRecord(
@@ -152,4 +228,19 @@ def load_infracost_json(json_path, *, billing_period="estimate", expected_curren
                     project=proj_name,
                 )
             )
-    return records
+
+    summaries = [payload.get("summary")] if isinstance(payload.get("summary"), dict) else project_summaries
+    unsupported = sum(_summary_count(s, "totalUnsupportedResources") for s in summaries)
+    unpriced = sum(_summary_count(s, "totalUnpricedResources") for s in summaries)
+    return InfracostAnalysis(
+        records=records,
+        incomplete_resources=unsupported + max(unpriced, null_priced),
+        project_count=len(payload["projects"]),
+    )
+
+
+def load_infracost_json(json_path, *, billing_period="estimate", expected_currency="USD"):
+    """Parse an Infracost breakdown/diff JSON file into validated CostRecord instances."""
+    return analyze_infracost_json(
+        json_path, billing_period=billing_period, expected_currency=expected_currency
+    ).records
