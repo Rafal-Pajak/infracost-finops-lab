@@ -1,7 +1,7 @@
 """Schema-validated adapters mapping FOCUS 1.0 CSV and Infracost JSON into CostRecord."""
 import csv
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .models import CostRecord, SchemaValidationError, dollars_to_cents
@@ -129,6 +129,13 @@ class InfracostAnalysis:
     records: list
     incomplete_resources: int
     project_count: int
+    # (project, resource name) -> "complete" | "usage_unestimated" | "incomplete"
+    resource_status: dict = field(default_factory=dict)
+
+STATUS_COMPLETE = "complete"
+STATUS_USAGE = "usage_unestimated"
+STATUS_INCOMPLETE = "incomplete"
+_STATUS_RANK = {STATUS_COMPLETE: 0, STATUS_USAGE: 1, STATUS_INCOMPLETE: 2}
 
 
 def _is_zero_cost_type(res_type):
@@ -166,6 +173,23 @@ def _is_incomplete_resource(res, res_type):
     return False
 
 
+def _has_unestimated_usage(res):
+    components = res.get("costComponents")
+    return isinstance(components, list) and any(
+        isinstance(c, dict) and c.get("usageBased") is True and _is_blank(c.get("monthlyCost"))
+        for c in components
+    )
+
+
+def estimate_status(res, res_type):
+    """Classify one resource: complete, usage_unestimated (usage-based, no usage data) or incomplete."""
+    if res.get("free") is True or res.get("isFree") is True or _is_zero_cost_type(res_type):
+        return STATUS_COMPLETE
+    if _is_incomplete_resource(res, res_type):
+        return STATUS_USAGE if _has_unestimated_usage(res) else STATUS_INCOMPLETE
+    return STATUS_COMPLETE
+
+
 def analyze_infracost_json(json_path, *, billing_period="estimate", expected_currency="USD"):
     """Parse an Infracost breakdown JSON into records and count incomplete estimates.
 
@@ -188,6 +212,7 @@ def analyze_infracost_json(json_path, *, billing_period="estimate", expected_cur
     top_currency = (payload.get("currency") or expected_currency).strip()
     records = []
     null_priced = 0
+    statuses = {}
     project_summaries = []
     for project in payload["projects"]:
         if not isinstance(project, dict):
@@ -207,8 +232,11 @@ def analyze_infracost_json(json_path, *, billing_period="estimate", expected_cur
             if not name:
                 continue
             res_type = (res.get("resourceType") or name.split(".", 1)[0]).strip()
-            if _is_incomplete_resource(res, res_type):
+            status = estimate_status(res, res_type)
+            if status != STATUS_COMPLETE:
                 null_priced += 1
+            key = (proj_name or "default", name)
+            statuses[key] = max(status, statuses.get(key, status), key=_STATUS_RANK.__getitem__)
             raw_cost = res.get("monthlyCost", res.get("monthly_cost"))
             if _is_blank(raw_cost):
                 continue
@@ -236,6 +264,7 @@ def analyze_infracost_json(json_path, *, billing_period="estimate", expected_cur
         records=records,
         incomplete_resources=unsupported + max(unpriced, null_priced),
         project_count=len(payload["projects"]),
+        resource_status=statuses,
     )
 
 
