@@ -73,7 +73,7 @@ What does the business get out of this, and why continuous FinOps instead of a o
 | **IaC Security & Tagging** | Checkov `3.4.5` + Custom Checks | `checkov --config-file .checkov.yaml --external-checks-dir custom_checks --quiet --compact` | **87 TF + 178 GHA passed**, 0 failed |
 | **Policy Guardrails** | OPA (`opa test`) | `opa test policies/ -v` | **46/46 unit tests PASS** |
 | **Canonical Cost Contract (`finops_core`)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s finops_core -v` | **10/10 unit tests PASS** (`CostRecord`, currency & schema validation) |
-| **Unified Python Suite** | Python `unittest` (stdlib) | `python3 scripts/run_tests.py -v` | **153/153 unit tests PASS** (all modules, isolated discovery & PR diff hardening) |
+| **Unified Python Suite** | Python `unittest` (stdlib) | `python3 scripts/run_tests.py -v` | **171/171 unit tests PASS** (all modules, isolated discovery, PR diff hardening & sticky PR comment renderer) |
 | **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **39/39 unit tests PASS** (incl. negative credits & normalization) |
 | **AI & K8s Unit Economics** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/ai-k8s-unit-economics -v` | **39/39 unit tests PASS** (incl. zero-denominator & credit edge cases) |
 | **Scripts (Avoidance & Remediation)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | **51/51 unit tests PASS** (incl. schema fallback, escaping & AST/block safety) |
@@ -87,6 +87,7 @@ Platform evolution is governed through small, independently verified Pull Reques
 * **P0.3 (Done):** Canonical `CostRecord` contract (`finops_core/`) with exact integer-cent math, USD currency enforcement, and schema-validated FOCUS 1.0 / Infracost JSON adapters (139/139 tests).
 * **P0.4 (Done):** Deterministic PR Cost Diff Gate (`scripts/evaluate_pr_diff.py` + `policies/pr_diff_guardrails.rego`) comparing `baseline` vs. `proposed` Infracost breakdowns with currency/completeness checks (143/143 Python + 56/56 OPA tests).
 * **P1.0 (Done):** PR Diff Gate hardening — isolated test discovery (`scripts/run_tests.py`), incomplete estimate detection (`finops_core`), explicit `has_baseline` state, and `finops-approved-delta` label wiring (153/153 Python + 65/65 OPA tests).
+* **P1.1 (Done):** Sticky PR Cost Diff Bot (`scripts/render_pr_comment.py` + least-privilege `publish-pr-comment` job) posting/updating `ALLOW`/`WARN`/`DENY` OPA verdicts directly on internal PRs while safely falling back to Job Summary on forks (171/171 Python + 65/65 OPA tests).
 * **P0.5:** Auditable governance decision trail linking revised PRs to verified `Cost Avoidance` without double-counting.
 
 ## Repository Structure
