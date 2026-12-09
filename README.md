@@ -73,10 +73,10 @@ What does the business get out of this, and why continuous FinOps instead of a o
 | **IaC Security & Tagging** | Checkov `3.4.5` + Custom Checks | `checkov --config-file .checkov.yaml --external-checks-dir custom_checks --quiet --compact` | **87 TF + 178 GHA passed**, 0 failed |
 | **Policy Guardrails** | OPA (`opa test`) | `opa test policies/ -v` | **78/78 unit tests PASS** |
 | **Canonical Cost Contract (`finops_core`)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s finops_core -v` | **10/10 unit tests PASS** (`CostRecord`, currency & schema validation) |
-| **Unified Python Suite** | Python `unittest` (stdlib) | `python3 scripts/run_tests.py -v` | **185/185 unit tests PASS** (all modules, isolated discovery, PR diff hardening, sticky PR comment renderer & threshold attribution) |
+| **Unified Python Suite** | Python `unittest` (stdlib) | `python3 scripts/run_tests.py -v` | **203/203 unit tests PASS** (all modules, isolated discovery, PR diff hardening, sticky PR comment renderer & threshold attribution, cost avoidance ledger contract) |
 | **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **39/39 unit tests PASS** (incl. negative credits & normalization) |
 | **AI & K8s Unit Economics** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/ai-k8s-unit-economics -v` | **39/39 unit tests PASS** (incl. zero-denominator & credit edge cases) |
-| **Scripts (Avoidance & Remediation)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | **51/51 unit tests PASS** (incl. schema fallback, escaping & AST/block safety) |
+| **Scripts (Avoidance & Remediation)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | **115/115 unit tests PASS** (incl. schema fallback, escaping & AST/block safety) |
 
 ## Controlled Roadmap (Phase P0)
 
@@ -90,6 +90,7 @@ Platform evolution is governed through small, independently verified Pull Reques
 * **P1.1 (Done):** Sticky PR Cost Diff Bot (`scripts/render_pr_comment.py` + least-privilege `publish-pr-comment` job) posting/updating `ALLOW`/`WARN`/`DENY` OPA verdicts directly on internal PRs while safely falling back to Job Summary on forks (171/171 Python + 65/65 OPA tests).
 * **P1.2a (Done):** Single-resource delta guardrail in the PR Diff Gate — `deny` when one added/modified resource grows by more than $30/mo (unless `finops-approved-delta`; incomplete estimates stay blocking), `warn` for $15–$30/mo, independent of the $80/mo absolute cap (173/173 Python + 78/78 OPA tests).
 * **P1.2b (Done):** PR comment threshold attribution (`Threshold Attribution & Estimate Status`: $15/$30 per resource, $25/$50 per project, annualized extrapolation labelled as not a budget) and explicit per-resource `estimate_status` (`complete` / `usage_unestimated` / `incomplete`) in `resource_changes`; unestimated resources are excluded from threshold attribution. Verdicts still come only from OPA (185/185 Python + 78/78 OPA tests).
+* **P1.3 (Done):** Cost Avoidance Ledger contract (`scripts/record_cost_avoidance.py`) — entries are written only from two `pr-diff-eval.json` artifacts (blocked + revised) with mandatory `--blocked-sha`/`--revised-sha`/`--approved-by` provenance; avoidance is floored at the pre-change baseline, incomplete/unestimated/mismatched resources are reported as `[skipped]`, entries are keyed by `(pr, project, resource)`, and `illustrative` seed entries are excluded from totals (203/203 Python + 78/78 OPA tests).
 * **P0.5:** Auditable governance decision trail linking revised PRs to verified `Cost Avoidance` without double-counting.
 
 ## Repository Structure
