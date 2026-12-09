@@ -83,6 +83,15 @@ def _aggregate_records(records):
     return total, by_project, by_resource, currencies
 
 
+_STATUS_RANK = {"complete": 0, "usage_unestimated": 1, "incomplete": 2}
+
+
+def _merge_status(*statuses):
+    """Worst status wins across baseline/proposed; a missing status counts as complete."""
+    found = [s for s in statuses if s]
+    return max(found, key=_STATUS_RANK.__getitem__) if found else "complete"
+
+
 def evaluate_diff(baseline_path, proposed_path, *, approved_delta=False, incomplete_resources=0):
     """Compare baseline and proposed Infracost JSON files and build OPA evaluation payload."""
     baseline = _load_baseline(baseline_path)
@@ -114,14 +123,23 @@ def evaluate_diff(baseline_path, proposed_path, *, approved_delta=False, incompl
             "delta_monthly": round((p - b) / 100.0, 2),
         })
 
-    all_keys = sorted(set(base_res) | set(prop_res))
+    base_status = baseline.resource_status if has_baseline else {}
+    prop_status = proposed.resource_status
+    all_keys = sorted(set(base_res) | set(prop_res) | {
+        k for k, v in {**base_status, **prop_status}.items()
+        if _merge_status(base_status.get(k), prop_status.get(k)) != "complete"
+    })
     resource_changes = []
     for proj, res_id in all_keys:
         b = base_res.get((proj, res_id), 0)
         p = prop_res.get((proj, res_id), 0)
-        if b == p:
+        status = _merge_status(base_status.get((proj, res_id)), prop_status.get((proj, res_id)))
+        if b == p and status == "complete":
             continue
-        if b == 0:
+        in_base, in_prop = (proj, res_id) in base_status, (proj, res_id) in prop_status
+        if b == p == 0:  # unpriced resource: classify by presence
+            change_type = "removed" if in_base and not in_prop else "added" if in_prop and not in_base else "modified"
+        elif b == 0:
             change_type = "added"
         elif p == 0:
             change_type = "removed"
@@ -134,6 +152,7 @@ def evaluate_diff(baseline_path, proposed_path, *, approved_delta=False, incompl
             "baseline_monthly": round(b / 100.0, 2),
             "proposed_monthly": round(p / 100.0, 2),
             "delta_monthly": round((p - b) / 100.0, 2),
+            "estimate_status": status,
         })
 
     return {

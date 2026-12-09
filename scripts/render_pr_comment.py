@@ -56,6 +56,69 @@ def opa_status(opa_result):
     return status, deny, warn
 
 
+# Display-only attribution bands. Verdicts are NEVER derived from these; they only explain which
+# OPA threshold (policies/pr_diff_guardrails.rego) a complete estimate crossed.
+RESOURCE_BANDS = ((30.0, "$30/mo (DENY)"), (15.0, "$15/mo (WARN)"))
+PROJECT_BANDS = ((50.0, "$50/mo (DENY)"), (25.0, "$25/mo (WARN)"))
+ANNUAL_HEADER = "Annualized Extrapolation (12 mo, not a budget)"
+
+
+def _band(delta, bands):
+    for limit, label in bands:
+        if delta > limit:
+            return f"> {label}"
+    return None
+
+
+def _status(item):
+    return item.get("estimate_status", "complete")  # older payloads have no status
+
+
+def _attribution_rows(diff):
+    rows, excluded = [], []
+    for c in diff.get("resource_changes", []):
+        if _status(c) != "complete":
+            excluded.append(c)
+            continue
+        if c.get("change_type") not in ("added", "modified"):
+            continue
+        band = _band(c["delta_monthly"], RESOURCE_BANDS)
+        if band:
+            rows.append(("resource", c["project"], c["resource"], c["delta_monthly"], band))
+    blocked_projects = {c["project"] for c in excluded}
+    for p in diff.get("projects", []):
+        band = _band(p["delta_monthly"], PROJECT_BANDS)
+        if band:
+            rows.append(("project", p["project"], "*(project total)*", p["delta_monthly"], band,
+                         "incomplete" if p["project"] in blocked_projects else "complete"))
+    return rows, excluded
+
+
+def render_attribution(diff):
+    """Markdown section attributing crossed thresholds; excluded resources listed separately."""
+    rows, excluded = _attribution_rows(diff)
+    lines = ["### Threshold Attribution & Estimate Status", ""]
+    if rows:
+        lines += [f"| Scope | Project | Resource | Delta ($/mo) | Threshold Exceeded | Estimate Status | {ANNUAL_HEADER} |",
+                  "| :--- | :--- | :--- | ---: | :--- | :--- | ---: |"]
+        for row in rows:
+            scope, proj, res, delta, band = row[:5]
+            status = row[5] if len(row) > 5 else "complete"
+            lines.append(f"| {scope} | `{proj}` | {res if scope == 'project' else f'`{res}`'} | `{delta:+,.2f}` | "
+                         f"{band} | `{status}` | `{delta * 12:+,.2f} USD/yr` |")
+    else:
+        lines.append("No per-resource or per-project threshold exceeded by resources with a complete estimate.")
+    if excluded:
+        lines += ["", "**Excluded from threshold calculations until data is complete:**", "",
+                  f"| Project | Resource | Estimate Status | Delta ($/mo) | {ANNUAL_HEADER} |",
+                  "| :--- | :--- | :--- | ---: | ---: |"]
+        for c in excluded:
+            lines.append(f"| `{c['project']}` | `{c['resource']}` | `{_status(c)}` | "
+                         f"`{c['delta_monthly']:+,.2f}` | `{c['delta_monthly'] * 12:+,.2f} USD/yr` |")
+    lines += ["", "_Attribution only; the verdict above comes solely from OPA._", ""]
+    return lines
+
+
 def _bullet(message):
     return "- " + " ".join(message.split())
 
@@ -78,6 +141,7 @@ def render_comment(diff, opa_result, run_url=None):
     summary = render_markdown(diff)
     if summary.startswith(_SUMMARY_HEADING):
         summary = summary[len(_SUMMARY_HEADING):].lstrip("\n")
+    lines += render_attribution(diff)
     lines += ["### Cost summary", "", summary.rstrip("\n"), ""]
     if run_url:
         lines += [f"[Workflow run]({run_url})", ""]

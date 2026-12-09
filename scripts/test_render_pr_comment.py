@@ -99,6 +99,75 @@ class RenderTests(unittest.TestCase):
         self.assertIn("truncated", out)
 
 
+def _rc(res, delta, status="complete", change="added", project="app"):
+    return {"project": project, "resource": res, "change_type": change, "baseline_monthly": 0.0,
+            "proposed_monthly": delta, "delta_monthly": delta, "estimate_status": status}
+
+
+class AttributionTests(unittest.TestCase):
+    def _diff(self, changes, projects=None):
+        return dict(DIFF, resource_changes=changes,
+                    projects=projects or [{"project": "app", "baseline_monthly": 0.0,
+                                           "proposed_monthly": 10.0, "delta_monthly": 10.0}])
+
+    def test_resource_thresholds_per_project_and_resource(self):
+        d = self._diff([_rc("aws_instance.warn", 20.0), _rc("aws_instance.deny", 31.0, project="db"),
+                        _rc("aws_instance.small", 15.0), _rc("aws_instance.edge", 30.0)])
+        out = r.render_comment(d, opa())
+        self.assertIn("### Threshold Attribution & Estimate Status", out)
+        self.assertIn("| resource | `app` | `aws_instance.warn` | `+20.00` | > $15/mo (WARN) | `complete` |", out)
+        self.assertIn("| resource | `db` | `aws_instance.deny` | `+31.00` | > $30/mo (DENY) | `complete` |", out)
+        self.assertIn("| resource | `app` | `aws_instance.edge` | `+30.00` | > $15/mo (WARN) |", out)
+        self.assertNotIn("| resource | `app` | `aws_instance.small`", out)
+
+    def test_project_thresholds(self):
+        projects = [{"project": "a", "baseline_monthly": 0, "proposed_monthly": 26, "delta_monthly": 26.0},
+                    {"project": "b", "baseline_monthly": 0, "proposed_monthly": 51, "delta_monthly": 51.0},
+                    {"project": "c", "baseline_monthly": 0, "proposed_monthly": 25, "delta_monthly": 25.0}]
+        out = r.render_comment(self._diff([], projects), opa())
+        self.assertIn("| project | `a` | *(project total)* | `+26.00` | > $25/mo (WARN) |", out)
+        self.assertIn("| project | `b` | *(project total)* | `+51.00` | > $50/mo (DENY) |", out)
+        self.assertNotIn("| project | `c` |", out)
+
+    def test_annualized_extrapolation_label_and_value(self):
+        out = r.render_comment(self._diff([_rc("aws_instance.x", 20.0)]), opa())
+        self.assertIn("Annualized Extrapolation (12 mo, not a budget)", out)
+        self.assertIn("`+240.00 USD/yr`", out)
+
+    def test_unestimated_resources_excluded_from_thresholds(self):
+        d = self._diff([_rc("aws_instance.bad", 99.0, "incomplete"),
+                        _rc("aws_lambda_function.fn", 40.0, "usage_unestimated"),
+                        _rc("aws_instance.ok", 40.0)])
+        out = r.render_comment(d, opa())
+        self.assertIn("Excluded from threshold calculations until data is complete", out)
+        self.assertIn("| `app` | `aws_instance.bad` | `incomplete` |", out)
+        self.assertIn("| `app` | `aws_lambda_function.fn` | `usage_unestimated` |", out)
+        self.assertNotIn("| resource | `app` | `aws_instance.bad`", out)
+        self.assertNotIn("| resource | `app` | `aws_lambda_function.fn`", out)
+        self.assertIn("| resource | `app` | `aws_instance.ok` | `+40.00` | > $30/mo (DENY) |", out)
+
+    def test_project_with_unestimated_resource_is_marked_incomplete(self):
+        projects = [{"project": "app", "baseline_monthly": 0, "proposed_monthly": 60, "delta_monthly": 60.0}]
+        out = r.render_comment(self._diff([_rc("aws_instance.bad", 1.0, "incomplete")], projects), opa())
+        self.assertIn("> $50/mo (DENY) | `incomplete` |", out)
+
+    def test_legacy_payload_without_status_is_complete(self):
+        legacy = _rc("aws_instance.old", 20.0)
+        del legacy["estimate_status"]
+        out = r.render_comment(self._diff([legacy]), opa())
+        self.assertIn("| resource | `app` | `aws_instance.old` | `+20.00` | > $15/mo (WARN) | `complete` |", out)
+        self.assertNotIn("Excluded from threshold", out)
+
+    def test_attribution_does_not_change_verdict(self):
+        d = self._diff([_rc("aws_instance.deny", 99.0)])
+        self.assertIn("ALLOW", r.render_comment(d, opa()).splitlines()[1])
+        self.assertIn("DENY", r.render_comment(d, opa(deny=["d"])).splitlines()[1])
+
+    def test_no_threshold_message(self):
+        out = r.render_comment(self._diff([_rc("aws_instance.s", 1.0)]), opa())
+        self.assertIn("No per-resource or per-project threshold exceeded", out)
+
+
 class CliTests(unittest.TestCase):
     def _run(self, diff, opa_obj):
         with tempfile.TemporaryDirectory() as d:
