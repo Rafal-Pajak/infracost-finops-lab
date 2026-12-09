@@ -2,7 +2,8 @@ name: Record Cost Avoidance
 
 # Non-blocking. Records the monthly and annualised spend a blocked or revised PR prevented.
 # - Reusable: call it from another workflow with `uses: ./.github/workflows/cost-avoidance.yml`.
-# - Manual: run it from the Actions tab for a PR that a guardrail blocked or redesigned.
+# - Manual (artifact mode): pass blocked-run-id + revised-run-id + SHAs from two finops-gate runs.
+# - Manual (legacy mode): pass resource + baseline-monthly + revised-monthly.
 # It never commits. The updated ledger and summary are published to the job summary and as an
 # artifact, so a maintainer can review them and commit `docs/cost-avoidance-*` in the PR.
 
@@ -35,18 +36,41 @@ on:
       pr:
         description: Pull request number
         required: true
-      resource:
-        description: Resource name, e.g. aws_nat_gateway.nat
-        required: true
-      baseline-monthly:
-        description: Blocked monthly estimate (USD)
-        required: true
-      revised-monthly:
-        description: Revised monthly estimate (USD)
-        required: true
       reason:
         description: Why the spend was avoided
         required: true
+      blocked-run-id:
+        description: GitHub Actions run ID for the blocked (DENY) finops-gate run
+        required: false
+        default: ""
+      revised-run-id:
+        description: GitHub Actions run ID for the revised (ALLOW) finops-gate run
+        required: false
+        default: ""
+      blocked-sha:
+        description: Commit SHA of the blocked PR revision
+        required: false
+        default: ""
+      revised-sha:
+        description: Commit SHA of the revised PR revision
+        required: false
+        default: ""
+      approved-by:
+        description: Approver GitHub handle (defaults to workflow actor)
+        required: false
+        default: ""
+      resource:
+        description: "[Manual mode] Resource name, e.g. aws_nat_gateway.nat"
+        required: false
+        default: ""
+      baseline-monthly:
+        description: "[Manual mode] Blocked monthly estimate (USD)"
+        required: false
+        default: ""
+      revised-monthly:
+        description: "[Manual mode] Revised monthly estimate (USD)"
+        required: false
+        default: ""
   push:
     paths:
       - "scripts/**"
@@ -84,6 +108,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -93,18 +120,56 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Download PR diff eval artifacts (artifact mode)
+        if: inputs.blocked-run-id != '' || inputs.revised-run-id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BLOCKED_RUN_ID: ${{ inputs.blocked-run-id }}
+          REVISED_RUN_ID: ${{ inputs.revised-run-id }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BLOCKED_RUN_ID}" ] || [ -z "${REVISED_RUN_ID}" ]; then
+            echo "::error::Both blocked-run-id and revised-run-id are required in artifact mode."
+            exit 1
+          fi
+          mkdir -p "${RUNNER_TEMP}/eval-blocked" "${RUNNER_TEMP}/eval-revised"
+          gh run download "${BLOCKED_RUN_ID}" --repo "${REPO}" -n pr-diff-eval -D "${RUNNER_TEMP}/eval-blocked"
+          gh run download "${REVISED_RUN_ID}" --repo "${REPO}" -n pr-diff-eval -D "${RUNNER_TEMP}/eval-revised"
+
       - name: Record cost avoidance
         env:
           PR: ${{ inputs.pr }}
+          REASON: ${{ inputs.reason }}
+          BLOCKED_RUN_ID: ${{ inputs.blocked-run-id }}
+          REVISED_RUN_ID: ${{ inputs.revised-run-id }}
+          BLOCKED_SHA: ${{ inputs.blocked-sha }}
+          REVISED_SHA: ${{ inputs.revised-sha }}
+          APPROVED_BY: ${{ inputs.approved-by }}
+          DEFAULT_APPROVER: ${{ github.actor }}
           RESOURCE: ${{ inputs.resource }}
           BASELINE: ${{ inputs.baseline-monthly }}
           REVISED: ${{ inputs.revised-monthly }}
-          REASON: ${{ inputs.reason }}
         run: |
-          python3 scripts/record_cost_avoidance.py \
-            --pr "$PR" --resource "$RESOURCE" \
-            --baseline-monthly "$BASELINE" --revised-monthly "$REVISED" \
-            --reason "$REASON"
+          set -euo pipefail
+          if [ -n "${BLOCKED_RUN_ID}" ] || [ -n "${REVISED_RUN_ID}" ]; then
+            APPROVER="${APPROVED_BY:-${DEFAULT_APPROVER}}"
+            python3 scripts/record_cost_avoidance.py \
+              --pr "${PR}" \
+              --blocked-eval "${RUNNER_TEMP}/eval-blocked/pr-diff-eval.json" \
+              --revised-eval "${RUNNER_TEMP}/eval-revised/pr-diff-eval.json" \
+              --blocked-sha "${BLOCKED_SHA}" \
+              --revised-sha "${REVISED_SHA}" \
+              --approved-by "${APPROVER}" \
+              --reason "${REASON}"
+          else
+            python3 scripts/record_cost_avoidance.py \
+              --pr "${PR}" \
+              --resource "${RESOURCE}" \
+              --baseline-monthly "${BASELINE}" \
+              --revised-monthly "${REVISED}" \
+              --reason "${REASON}"
+          fi
 
       - name: Publish summary
         run: cat docs/cost-avoidance-summary.md >> "$GITHUB_STEP_SUMMARY"
