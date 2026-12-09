@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_DIRS = (
+    ROOT / "finops_core",
     ROOT / "examples" / "azure-multisite-finops",
     ROOT / "examples" / "ai-k8s-unit-economics",
     ROOT / "scripts",
