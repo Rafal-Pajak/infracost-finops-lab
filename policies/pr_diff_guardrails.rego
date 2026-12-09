@@ -8,6 +8,12 @@ import rego.v1
 max_unapproved_delta := 50
 warn_delta_threshold := 20
 
+# Per-resource thresholds (independent of the $80/mo absolute cap in finops_guardrails.rego)
+max_resource_delta := 30
+warn_resource_delta := 15
+
+resource_changes := object.get(input, "resource_changes", [])
+
 # Payloads from older evaluators lack has_baseline; treat them as having a baseline.
 has_baseline := object.get(input, "has_baseline", true)
 
@@ -78,6 +84,43 @@ warn contains msg if {
 	msg := sprintf(
 		"FINOPS DIFF WARNING: No baseline available; delta is the full proposed cost of $%v/mo.",
 		[to_number(input.delta_monthly)],
+	)
+}
+
+# Rule 6: Single-resource cost increase above $30/mo requires FinOps approval (modified)
+deny contains msg if {
+	some rc in resource_changes
+	rc.change_type == "modified"
+	rc.delta_monthly > max_resource_delta
+	not delta_approved
+	msg := sprintf(
+		"FINOPS DIFF GUARDRAIL: Sharp cost increase of existing resource '%v' (project '%v'): +$%v/mo exceeds the $%v/mo PR single-resource limit.",
+		[rc.resource, rc.project, rc.delta_monthly, max_resource_delta],
+	)
+}
+
+# Rule 6b: Single added resource above $30/mo (a moved/renamed address appears as removed + added)
+deny contains msg if {
+	some rc in resource_changes
+	rc.change_type == "added"
+	rc.delta_monthly > max_resource_delta
+	not delta_approved
+	msg := sprintf(
+		"FINOPS DIFF GUARDRAIL: Added resource '%v' (project '%v') costs +$%v/mo, exceeding the $%v/mo PR single-resource limit. If this is a moved/renamed resource address, add the 'finops-approved-delta' label.",
+		[rc.resource, rc.project, rc.delta_monthly, max_resource_delta],
+	)
+}
+
+# Rule 7: Soft warning for a single resource ($15 < delta <= $30/mo)
+warn contains msg if {
+	some rc in resource_changes
+	rc.change_type in {"modified", "added"}
+	rc.delta_monthly > warn_resource_delta
+	rc.delta_monthly <= max_resource_delta
+	not delta_approved
+	msg := sprintf(
+		"FINOPS DIFF WARNING: Resource '%v' (project '%v') %v by +$%v/mo, approaching the $%v/mo PR single-resource limit.",
+		[rc.resource, rc.project, rc.change_type, rc.delta_monthly, max_resource_delta],
 	)
 }
 
