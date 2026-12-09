@@ -119,7 +119,7 @@ class TestEvaluatePrDiff(unittest.TestCase):
             "prop.json",
             [
                 self._res("aws_instance.a", monthlyCost="10"),
-                self._res("aws_instance.b", monthlyCost=None),
+                self._res("aws_instance.b", monthlyCost=None, isSupported=False),
                 self._res("aws_instance.c", monthlyCost=None, free=True),
                 self._res("aws_instance.d", monthlyCost=None, hourlyCost="0.01"),
                 self._res("aws_vpc.main", monthlyCost=None),
@@ -135,7 +135,7 @@ class TestEvaluatePrDiff(unittest.TestCase):
         base = self._one("base.json", [self._res("aws_instance.a", monthlyCost="1")])
         prop = self._one(
             "prop.json",
-            [self._res("aws_instance.a", monthlyCost="1"), self._res("aws_instance.b", monthlyCost=None)],
+            [self._res("aws_instance.a", monthlyCost="1"), self._res("aws_instance.b", monthlyCost=None, isSupported=False)],
             summary={"totalUnpricedResources": 1},
         )
         self.assertEqual(epd.evaluate_diff(base, prop)["incomplete_resources"], 1)

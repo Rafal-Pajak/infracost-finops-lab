@@ -147,12 +147,23 @@ def _summary_count(summary, key):
 
 
 def _is_incomplete_resource(res, res_type):
-    """True for a paid-looking resource that Infracost returned without any price."""
+    """True when Infracost marks a resource unsupported/unpriced or has unpriced components."""
     if res.get("free") is True or res.get("isFree") is True or _is_zero_cost_type(res_type):
         return False
+    if res.get("isSupported") is False or res.get("isUnpriced") is True:
+        return True
     if not _is_blank(res.get("monthlyCost", res.get("monthly_cost"))):
         return False
-    return _is_blank(res.get("hourlyCost", res.get("hourly_cost")))
+    if not _is_blank(res.get("hourlyCost", res.get("hourly_cost"))):
+        return False
+    components = res.get("costComponents")
+    if isinstance(components, list) and len(components) > 0:
+        return any(
+            _is_blank(c.get("monthlyCost")) and _is_blank(c.get("price"))
+            for c in components
+            if isinstance(c, dict)
+        )
+    return False
 
 
 def analyze_infracost_json(json_path, *, billing_period="estimate", expected_currency="USD"):
