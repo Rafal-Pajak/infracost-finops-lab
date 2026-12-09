@@ -6,9 +6,15 @@ from pathlib import Path
 import record_cost_avoidance as rca
 
 
-def breakdown(**costs):
-    return {"projects": [{"breakdown": {"resources": [
-        {"name": n, "monthlyCost": c} for n, c in costs.items()]}}]}
+def rc(resource, baseline, proposed, status="complete", project="proj"):
+    return {"project": project, "resource": resource, "change_type": "modified",
+            "baseline_monthly": baseline, "proposed_monthly": proposed,
+            "delta_monthly": round(proposed - baseline, 2), "estimate_status": status}
+
+
+def ev(*changes, currency="USD", has_baseline=True, baseline_monthly=100.0):
+    return {"currency": currency, "has_baseline": has_baseline, "baseline_monthly": baseline_monthly,
+            "resource_changes": list(changes)}
 
 
 class TmpCase(unittest.TestCase):
@@ -43,24 +49,6 @@ class TestMakeEntry(unittest.TestCase):
             rca.make_entry(1, "r", -5, -10, "x")
 
 
-class TestParseInfracostJson(TmpCase):
-    def test_reads_breakdown_resources_and_skips_costless(self):
-        data = breakdown(a=10.5, b="20")
-        data["projects"][0]["breakdown"]["resources"].append({"name": "free", "monthlyCost": None})
-        self.assertEqual(rca.parse_infracost_json(self.write_json("b.json", data)), {"a": 10.5, "b": 20.0})
-
-    def test_entries_from_json_compares_baseline_and_revised(self):
-        base = self.write_json("base.json", breakdown(nat=140, vm=50, same=30))
-        rev = self.write_json("rev.json", breakdown(nat=60, same=30))
-        entries = rca.entries_from_json(9, base, rev, "gate", "2026-12-01")
-        self.assertEqual({e["resource"]: e["avoided_monthly"] for e in entries},
-                         {"nat": 80.0, "vm": 50.0})  # vm removed entirely; 'same' unchanged
-
-    def test_without_revised_json_full_cost_is_avoided(self):
-        base = self.write_json("base.json", breakdown(nat=140))
-        self.assertEqual(rca.entries_from_json(9, base, None, "g")[0]["avoided_monthly"], 140.0)
-
-
 class TestLedger(TmpCase):
     def test_missing_ledger_is_empty(self):
         self.assertEqual(rca.load_ledger(self.ledger)["entries"], [])
@@ -80,7 +68,21 @@ class TestLedger(TmpCase):
 
     def test_totals(self):
         ledger = {"entries": [{"avoided_monthly": 73.22}, {"avoided_monthly": 63.96}]}
-        self.assertEqual(rca.totals(ledger), {"monthly": 137.18, "annual": 1646.16, "count": 2})
+        self.assertEqual(rca.totals(ledger), {"monthly": 137.18, "annual": 1646.16, "count": 2,
+                                              "illustrative_monthly": 0.0, "illustrative_count": 0})
+
+    def test_totals_exclude_illustrative(self):
+        ledger = {"entries": [{"avoided_monthly": 50.0},
+                              {"avoided_monthly": 73.22, "illustrative": True}]}
+        self.assertEqual(rca.totals(ledger), {"monthly": 50.0, "annual": 600.0, "count": 1,
+                                              "illustrative_monthly": 73.22, "illustrative_count": 1})
+
+    def test_upsert_distinguishes_projects(self):
+        ledger = {"version": 1, "entries": []}
+        for proj in ("a", "b"):
+            self.assertEqual(rca.upsert(ledger, rca.make_entry(1, "r", 100, 50, "x", project=proj)), "added")
+        self.assertEqual(rca.upsert(ledger, rca.make_entry(1, "r", 100, 40, "x", project="a")), "updated")
+        self.assertEqual(len(ledger["entries"]), 2)
 
 
 class TestCli(TmpCase):
@@ -102,23 +104,10 @@ class TestCli(TmpCase):
         self.run_main(*args)
         self.assertEqual(self.ledger.read_text(), first)
 
-    def test_json_mode(self):
-        base = self.write_json("b.json", breakdown(nat=140))
-        rev = self.write_json("r.json", breakdown(nat=60))
-        self.assertEqual(self.run_main("--pr", "8", "--baseline-json", str(base), "--revised-json",
-                                       str(rev), "--reason", "gate"), 0)
-        self.assertEqual(json.loads(self.ledger.read_text())["entries"][0]["avoided_monthly"], 80.0)
-
     def test_no_reduction_returns_error_and_writes_nothing(self):
         rc = self.run_main("--pr", "5", "--resource", "r", "--baseline-monthly", "10",
                            "--revised-monthly", "10", "--reason", "x")
         self.assertEqual(rc, 1)
-        self.assertFalse(self.ledger.exists())
-
-    def test_json_without_reduction_records_nothing(self):
-        base = self.write_json("b.json", breakdown(a=10))
-        self.assertEqual(self.run_main("--pr", "8", "--baseline-json", str(base), "--revised-json",
-                                       str(base), "--reason", "x"), 0)
         self.assertFalse(self.ledger.exists())
 
     def test_conflicting_or_incomplete_flags_exit(self):
@@ -126,6 +115,11 @@ class TestCli(TmpCase):
             self.run_main("--pr", "1", "--reason", "x")
         with self.assertRaises(SystemExit):
             self.run_main("--pr", "1", "--resource", "r", "--reason", "x")
+
+    def test_manual_entry_has_manual_source(self):
+        self.run_main("--pr", "5", "--resource", "r", "--baseline-monthly", "100",
+                      "--revised-monthly", "40", "--reason", "x")
+        self.assertEqual(json.loads(self.ledger.read_text())["entries"][0]["source"], "manual")
 
 
 class TestSeedLedger(unittest.TestCase):
@@ -138,17 +132,6 @@ class TestSeedLedger(unittest.TestCase):
 
 
 class TestRegressionEdgeCases(TmpCase):
-    def test_parses_top_level_resources_fallback_and_aggregates_duplicates(self):
-        payload = {
-            "projects": [
-                {"resources": [{"name": "aws_nat_gateway.nat", "monthlyCost": "45.00"}]},
-                {"resources": [{"name": "aws_nat_gateway.nat", "monthly_cost": 15.50}]},
-            ]
-        }
-        path = self.write_json("fallback.json", payload)
-        parsed = rca.parse_infracost_json(path)
-        self.assertEqual(parsed, {"aws_nat_gateway.nat": 60.50})
-
     def test_pipe_character_in_reason_is_escaped_in_markdown_table(self):
         entry = rca.make_entry(12, "aws_instance.gpu", 300.0, 100.0, "Rule A | Rule B", recorded="2026-12-09")
         ledger = {"version": 1, "entries": [entry]}
@@ -156,18 +139,16 @@ class TestRegressionEdgeCases(TmpCase):
         self.assertIn("Rule A / Rule B", md)
         self.assertNotIn("Rule A | Rule B", md)
 
-    def test_missing_or_corrupt_json_file_returns_exit_code_1(self):
+    def test_missing_or_corrupt_eval_file_returns_exit_code_1(self):
+        good = self.write_json("g.json", ev())
+        prov = ("--blocked-sha", "a", "--revised-sha", "b", "--approved-by", "me", "--reason", "t")
         missing = self.dir / "does-not-exist.json"
-        self.assertEqual(
-            self.run_main("--pr", "9", "--baseline-json", str(missing), "--reason", "test"),
-            1,
-        )
+        self.assertEqual(self.run_main("--pr", "9", "--blocked-eval", str(missing),
+                                       "--revised-eval", str(good), *prov), 1)
         corrupt = self.dir / "bad.json"
         corrupt.write_text("{not-valid-json", encoding="utf-8")
-        self.assertEqual(
-            self.run_main("--pr", "9", "--baseline-json", str(corrupt), "--reason", "test"),
-            1,
-        )
+        self.assertEqual(self.run_main("--pr", "9", "--blocked-eval", str(corrupt),
+                                       "--revised-eval", str(good), *prov), 1)
 
     def test_corrupt_existing_ledger_returns_exit_code_1(self):
         self.ledger.write_text('{"version": 1, "entries": "not-a-list"}', encoding="utf-8")
@@ -175,6 +156,150 @@ class TestRegressionEdgeCases(TmpCase):
             "--pr", "9", "--resource", "r", "--baseline-monthly", "50", "--revised-monthly", "20", "--reason", "x"
         )
         self.assertEqual(rc, 1)
+
+
+class TestEvalMode(TmpCase):
+    def entries(self, blocked, revised):
+        return rca.entries_from_evals(9, self.write_json("b.json", blocked), self.write_json("r.json", revised),
+                                      "gate", "2026-12-01", blocked_sha="aaa", revised_sha="bbb",
+                                      approved_by="alice")
+
+    def test_reduction_recorded_with_provenance(self):
+        entries, skipped = self.entries(ev(rc("vm", 10, 110)), ev(rc("vm", 10, 50)))
+        self.assertEqual(skipped, [])
+        e = entries[0]
+        self.assertEqual((e["project"], e["resource"], e["source"]), ("proj", "vm", "pr_diff_eval"))
+        self.assertEqual((e["baseline_monthly"], e["revised_monthly"], e["avoided_monthly"]), (110, 50, 60))
+        self.assertEqual((e["pre_change_monthly"], e["below_baseline_excluded"]), (10, 0.0))
+        self.assertEqual((e["blocked_sha"], e["revised_sha"], e["approved_by"]), ("aaa", "bbb", "alice"))
+
+    def test_missing_in_revised_reverts_to_baseline(self):
+        entries, skipped = self.entries(ev(rc("vm", 10, 110)), ev())
+        self.assertEqual(entries[0]["avoided_monthly"], 100.0)
+        self.assertEqual(entries[0]["revised_monthly"], 10)
+
+    def test_floor_at_baseline_and_excluded_amount(self):
+        entries, _ = self.entries(ev(rc("vm", 40, 100)), ev(rc("vm", 40, 10)))
+        self.assertEqual(entries[0]["avoided_monthly"], 60.0)
+        self.assertEqual(entries[0]["below_baseline_excluded"], 30.0)
+
+    def test_non_increasing_complete_resource_is_silently_ignored(self):
+        entries, skipped = self.entries(ev(rc("vm", 50, 50), rc("old", 50, 20)), ev())
+        self.assertEqual((entries, skipped), ([], []))
+
+    def test_revised_incomplete_is_skipped(self):
+        entries, skipped = self.entries(ev(rc("vm", 10, 110)), ev(rc("vm", 10, 0, "incomplete")))
+        self.assertEqual((entries, skipped), ([], [("proj", "vm", "revised_incomplete")]))
+
+    def test_usage_unestimated_in_blocked_and_revised(self):
+        entries, skipped = self.entries(ev(rc("vm", 0, 0, "usage_unestimated")), ev())
+        self.assertEqual((entries, skipped), ([], [("proj", "vm", "blocked_usage_unestimated")]))
+        entries, skipped = self.entries(ev(rc("vm", 10, 110)), ev(rc("vm", 10, 50, "usage_unestimated")))
+        self.assertEqual((entries, skipped), ([], [("proj", "vm", "revised_usage_unestimated")]))
+
+    def test_new_unestimated_resource_in_revised_is_reported(self):
+        entries, skipped = self.entries(ev(rc("vm", 10, 110)), ev(rc("new", 0, 0, "incomplete")))
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(skipped, [("proj", "new", "revised_incomplete")])
+
+    def test_no_reduction_when_revised_equals_blocked(self):
+        entries, skipped = self.entries(ev(rc("vm", 10, 110)), ev(rc("vm", 10, 110)))
+        self.assertEqual((entries, skipped), ([], [("proj", "vm", "no_reduction")]))
+
+    def test_resource_baseline_mismatch(self):
+        entries, skipped = self.entries(ev(rc("vm", 10, 110)), ev(rc("vm", 20, 50)))
+        self.assertEqual((entries, skipped), ([], [("proj", "vm", "baseline_mismatch")]))
+
+    def test_missing_revised_with_complete_estimate_means_full_revert(self):
+        entries, _ = self.entries(ev(rc("a", 0, 30), rc("b", 0, 20)), ev())
+        self.assertEqual(sorted(e["avoided_monthly"] for e in entries), [20.0, 30.0])
+
+    def test_same_resource_name_in_two_projects(self):
+        blocked = ev(rc("vm", 0, 100, project="p1"), rc("vm", 0, 100, project="p2"))
+        revised = ev(rc("vm", 0, 40, project="p1"), rc("vm", 0, 90, project="p2"))
+        entries, _ = self.entries(blocked, revised)
+        self.assertEqual({e["project"]: e["avoided_monthly"] for e in entries}, {"p1": 60.0, "p2": 10.0})
+        ledger = {"version": 1, "entries": []}
+        for e in entries:
+            rca.upsert(ledger, e)
+        self.assertEqual(len(ledger["entries"]), 2)
+
+    def test_has_baseline_false_rejected(self):
+        with self.assertRaises(ValueError):
+            self.entries(ev(rc("vm", 0, 10), has_baseline=False), ev())
+        with self.assertRaises(ValueError):
+            self.entries(ev(rc("vm", 0, 10)), ev(has_baseline=False))
+
+    def test_mixed_or_missing_currency_rejected(self):
+        with self.assertRaises(ValueError):
+            self.entries(ev(rc("vm", 0, 10), currency="MIXED"), ev())
+        with self.assertRaises(ValueError):
+            self.entries(ev(rc("vm", 0, 10), currency=None), ev())
+
+    def test_currency_mismatch_rejected(self):
+        with self.assertRaises(ValueError):
+            self.entries(ev(rc("vm", 0, 10)), ev(currency="EUR"))
+
+    def test_different_baseline_total_rejected(self):
+        with self.assertRaises(ValueError):
+            self.entries(ev(rc("vm", 0, 10), baseline_monthly=100.0), ev(baseline_monthly=120.0))
+
+    def test_missing_resource_changes_rejected(self):
+        bad = {"currency": "USD", "has_baseline": True}
+        with self.assertRaises(ValueError):
+            self.entries(bad, ev())
+
+
+class TestEvalCli(TmpCase):
+    def args(self, **over):
+        blocked = self.write_json("b.json", ev(rc("vm", 10, 110), rc("odd", 0, 0, "incomplete")))
+        revised = self.write_json("r.json", ev(rc("vm", 10, 50)))
+        flags = {"--pr": "8", "--blocked-eval": str(blocked), "--revised-eval": str(revised),
+                 "--blocked-sha": "aaa", "--revised-sha": "bbb", "--approved-by": "alice",
+                 "--reason": "gate", "--date": "2026-12-09"}
+        flags.update(over)
+        return [x for kv in flags.items() for x in kv if x is not None]
+
+    def test_records_entry_and_prints_skipped(self):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.run_main(*self.args()), 0)
+        self.assertIn("[skipped] proj/odd: blocked_incomplete", out.getvalue())
+        e = json.loads(self.ledger.read_text())["entries"][0]
+        self.assertEqual((e["avoided_monthly"], e["approved_by"]), (60.0, "alice"))
+
+    def test_provenance_flags_are_mandatory(self):
+        for flag in ("--blocked-sha", "--revised-sha", "--approved-by"):
+            with self.subTest(flag=flag), self.assertRaises(SystemExit):
+                args = self.args()
+                i = args.index(flag)
+                del args[i:i + 2]
+                self.run_main(*args)
+        self.assertFalse(self.ledger.exists())
+
+    def test_requires_both_evals_and_rejects_mixing_with_manual(self):
+        with self.assertRaises(SystemExit):
+            args = self.args()
+            i = args.index("--revised-eval")
+            del args[i:i + 2]
+            self.run_main(*args)
+        with self.assertRaises(SystemExit):
+            self.run_main(*self.args(), "--resource", "r", "--baseline-monthly", "1", "--revised-monthly", "0")
+
+    def test_invalid_eval_returns_1(self):
+        bad = self.write_json("bad.json", ev(has_baseline=False))
+        self.assertEqual(self.run_main(*self.args(**{"--blocked-eval": str(bad)})), 1)
+        self.assertFalse(self.ledger.exists())
+
+    def test_illustrative_excluded_from_summary_total(self):
+        ledger = {"version": 1, "entries": [
+            rca.make_entry("s", "seed", 100, 0, "x", "2026-12-07", illustrative=True),
+            rca.make_entry("1", "real", 100, 60, "x", "2026-12-07")]}
+        md = rca.render_summary(ledger)
+        self.assertIn("**Total avoided: `$40.00/mo`", md)
+        self.assertIn("`$100.00/mo` across 1", md)
 
 
 if __name__ == "__main__":

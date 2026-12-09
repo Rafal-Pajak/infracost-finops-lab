@@ -4,7 +4,9 @@
 
 Cost avoidance is spend that was prevented before it reached the cloud bill. It does **not** appear on the invoice, so it is reported separately from Realised savings in the [Opportunity Register](opportunity-register.md). Annualised = monthly × 12 (see [Business Value & Tangible Benefits](business-value-and-tangible-benefits.md), Section 3).
 
-**Total avoided: `$137.18/mo` (`$1,646.16/yr`) across 2 recorded changes.**
+**Total avoided: `$0.00/mo` (`$0.00/yr`) across 0 recorded changes.**
+
+Illustrative seed entries (excluded from the total above): `$137.18/mo` across 2.
 
 | PR | Resource | Baseline ($/mo) | Revised ($/mo) | Avoided ($/mo) | Avoided ($/yr) | Reason | Recorded |
 | :--- | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
