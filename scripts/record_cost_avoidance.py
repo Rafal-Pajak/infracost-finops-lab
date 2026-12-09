@@ -10,12 +10,13 @@ Usage:
     python3 scripts/record_cost_avoidance.py --pr 42 --resource aws_nat_gateway.main \
         --baseline-monthly 140 --revised-monthly 60 --reason "Redesigned below $80/mo limit"
 
-    # From Infracost JSON breakdowns (revised file is optional: resources missing from it
-    # count as removed, revised = 0)
-    python3 scripts/record_cost_avoidance.py --pr 42 --baseline-json blocked.json \
-        --revised-json revised.json --reason "Blocked by OPA guardrail"
+    # From two pr-diff-eval.json artifacts (output of evaluate_pr_diff.py): the blocked run and
+    # the revised run of the same PR. Provenance flags are mandatory.
+    python3 scripts/record_cost_avoidance.py --pr 42 --blocked-eval blocked-eval.json \
+        --revised-eval revised-eval.json --blocked-sha 1a2b3c4 --revised-sha 5d6e7f8 \
+        --approved-by alice --reason "Blocked by OPA guardrail"
 
-Re-recording the same (pr, resource) updates the existing entry instead of adding a duplicate.
+Re-recording the same (pr, project, resource) updates the existing entry instead of adding a duplicate.
 """
 import argparse
 import json
@@ -28,34 +29,6 @@ DEFAULT_LEDGER = ROOT / "docs" / "cost-avoidance-ledger.json"
 DEFAULT_SUMMARY = ROOT / "docs" / "cost-avoidance-summary.md"
 LEDGER_VERSION = 1
 MONTHS_PER_YEAR = 12
-
-
-def _cost(value):
-    """Return a float for an Infracost cost value, or None when it is missing or not numeric."""
-    try:
-        return None if value is None else float(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def parse_infracost_json(path):
-    """Return {resource name: monthly cost} from an Infracost JSON breakdown.
-
-    Reads `projects[].breakdown.resources[]` (CLI breakdown output), falling back to
-    `projects[].resources[]`. Subresources are not summed separately: Infracost already rolls
-    their cost into the parent's `monthlyCost`. Resources without a cost are skipped.
-    """
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
-    costs = {}
-    for project in data.get("projects", []):
-        resources = (project.get("breakdown") or {}).get("resources") or project.get("resources") or []
-        for res in resources:
-            name = res.get("name")
-            cost = _cost(res.get("monthlyCost", res.get("monthly_cost")))
-            if name and cost is not None:
-                costs[name] = costs.get(name, 0.0) + cost
-    return costs
 
 
 def make_entry(pr, resource, baseline, revised, reason, recorded=None, **extra):
@@ -80,15 +53,72 @@ def make_entry(pr, resource, baseline, revised, reason, recorded=None, **extra):
     return entry
 
 
-def entries_from_json(pr, baseline_json, revised_json, reason, recorded=None):
-    """Build entries for every resource whose cost fell between the two breakdowns."""
-    baseline = parse_infracost_json(baseline_json)
-    revised = parse_infracost_json(revised_json) if revised_json else {}
-    return [
-        make_entry(pr, name, cost, revised.get(name, 0.0), reason, recorded)
-        for name, cost in sorted(baseline.items())
-        if cost - revised.get(name, 0.0) > 0
-    ]
+def load_eval(path, label):
+    """Load a pr-diff-eval.json artifact and check it can back a cost avoidance claim."""
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict) or not isinstance(data.get("resource_changes"), list):
+        raise ValueError(f"{label} eval {path} has no 'resource_changes' list")
+    if data.get("has_baseline") is not True:
+        raise ValueError(f"{label} eval {path} has no baseline (has_baseline is not true)")
+    if data.get("currency") in (None, "MIXED"):
+        raise ValueError(f"{label} eval {path} has unusable currency {data.get('currency')!r}")
+    return data
+
+
+def entries_from_evals(pr, blocked_path, revised_path, reason, recorded=None, **extra):
+    """Compare the blocked and revised evals. Returns (entries, skipped).
+
+    skipped is a list of (project, resource, reason) for resources that cannot be claimed.
+    The avoided amount is floored at the pre-change baseline: only spend above what already
+    existed counts as avoided.
+    """
+    blocked = load_eval(blocked_path, "blocked")
+    revised = load_eval(revised_path, "revised")
+    if blocked["currency"] != revised["currency"]:
+        raise ValueError(f"Currency mismatch: blocked {blocked['currency']} vs revised {revised['currency']}")
+    if blocked.get("baseline_monthly") != revised.get("baseline_monthly"):
+        raise ValueError(
+            f"Baseline mismatch: blocked {blocked.get('baseline_monthly')} vs revised "
+            f"{revised.get('baseline_monthly')}; evals are not of the same base"
+        )
+    rev_by_key = {(r["project"], r["resource"]): r for r in revised["resource_changes"]}
+    blocked_keys = {(c["project"], c["resource"]) for c in blocked["resource_changes"]}
+    entries, skipped = [], []
+    for c in blocked["resource_changes"]:
+        key = (c["project"], c["resource"])
+        status = c.get("estimate_status")
+        if status == "complete" and c["delta_monthly"] <= 0:
+            continue
+        if status != "complete":
+            skipped.append((*key, f"blocked_{status}"))
+            continue
+        r = rev_by_key.get(key)
+        if r is None:
+            revised_cost = c["baseline_monthly"]  # reverted to baseline
+        elif r.get("estimate_status") != "complete":
+            skipped.append((*key, f"revised_{r.get('estimate_status')}"))
+            continue
+        elif r["baseline_monthly"] != c["baseline_monthly"]:
+            skipped.append((*key, "baseline_mismatch"))
+            continue
+        else:
+            revised_cost = r["proposed_monthly"]
+        effective = max(revised_cost, c["baseline_monthly"])
+        if c["proposed_monthly"] - effective <= 0:
+            skipped.append((*key, "no_reduction"))
+            continue
+        entries.append(make_entry(
+            pr, c["resource"], c["proposed_monthly"], effective, reason, recorded,
+            project=c["project"], source="pr_diff_eval",
+            pre_change_monthly=c["baseline_monthly"],
+            below_baseline_excluded=round(max(0.0, c["baseline_monthly"] - revised_cost), 2),
+            **extra))
+    for r in revised["resource_changes"]:
+        key = (r["project"], r["resource"])
+        if key not in blocked_keys and r.get("estimate_status") != "complete":
+            skipped.append((*key, f"revised_{r.get('estimate_status')}"))
+    return entries, skipped
 
 
 def load_ledger(path):
@@ -103,9 +133,10 @@ def load_ledger(path):
 
 
 def upsert(ledger, entry):
-    """Insert the entry, or replace the one with the same (pr, resource). Returns 'added'/'updated'."""
+    """Insert the entry, or replace the one with the same (pr, project, resource). Returns 'added'/'updated'."""
+    key = (entry["pr"], entry.get("project"), entry["resource"])
     for i, existing in enumerate(ledger["entries"]):
-        if existing["pr"] == entry["pr"] and existing["resource"] == entry["resource"]:
+        if (existing["pr"], existing.get("project"), existing["resource"]) == key:
             ledger["entries"][i] = entry
             return "updated"
     ledger["entries"].append(entry)
@@ -113,9 +144,13 @@ def upsert(ledger, entry):
 
 
 def totals(ledger):
-    monthly = round(sum(e["avoided_monthly"] for e in ledger["entries"]), 2)
-    return {"monthly": monthly, "annual": round(monthly * MONTHS_PER_YEAR, 2),
-            "count": len(ledger["entries"])}
+    """Sums over real entries; entries flagged `illustrative` are reported separately."""
+    real = [e for e in ledger["entries"] if not e.get("illustrative")]
+    illustrative = [e for e in ledger["entries"] if e.get("illustrative")]
+    monthly = round(sum(e["avoided_monthly"] for e in real), 2)
+    return {"monthly": monthly, "annual": round(monthly * MONTHS_PER_YEAR, 2), "count": len(real),
+            "illustrative_monthly": round(sum(e["avoided_monthly"] for e in illustrative), 2),
+            "illustrative_count": len(illustrative)}
 
 
 HOW_TO_TRIGGER = """
@@ -163,13 +198,19 @@ def render_summary(ledger):
         f"**Total avoided: `${t['monthly']:,.2f}/mo` (`${t['annual']:,.2f}/yr`) across {t['count']} "
         f"recorded change{'s' if t['count'] != 1 else ''}.**",
         "",
+        f"Illustrative seed entries (excluded from the total above): "
+        f"`${t['illustrative_monthly']:,.2f}/mo` across {t['illustrative_count']}.",
+        "",
         "| PR | Resource | Baseline ($/mo) | Revised ($/mo) | Avoided ($/mo) | Avoided ($/yr) | Reason | Recorded |",
         "| :--- | :--- | ---: | ---: | ---: | ---: | :--- | :--- |",
     ]
+    def proj(e):
+        return f" (`{e['project']}`)" if e.get("project") else ""
+
     for e in ledger["entries"]:
         note = " *(illustrative seed)*" if e.get("illustrative") else ""
         lines.append(
-            f"| `{e['pr']}` | `{e['resource']}` | ${e['baseline_monthly']:,.2f} | "
+            f"| `{e['pr']}` | `{e['resource']}`{proj(e)} | ${e['baseline_monthly']:,.2f} | "
             f"${e['revised_monthly']:,.2f} | **${e['avoided_monthly']:,.2f}** | "
             f"${e['avoided_annual']:,.2f} | {e['reason'].replace('|', '/')}{note} | {e['recorded']} |"
         )
@@ -189,8 +230,11 @@ def build_parser():
     p.add_argument("--resource", help="Resource name (manual entry)")
     p.add_argument("--baseline-monthly", type=float, help="Blocked monthly estimate in USD")
     p.add_argument("--revised-monthly", type=float, help="Revised monthly estimate in USD")
-    p.add_argument("--baseline-json", type=Path, help="Infracost JSON of the blocked change")
-    p.add_argument("--revised-json", type=Path, help="Infracost JSON of the revised change")
+    p.add_argument("--blocked-eval", type=Path, help="pr-diff-eval.json of the blocked change")
+    p.add_argument("--revised-eval", type=Path, help="pr-diff-eval.json of the revised change")
+    p.add_argument("--blocked-sha", help="Commit SHA of the blocked change")
+    p.add_argument("--revised-sha", help="Commit SHA of the revised change")
+    p.add_argument("--approved-by", help="Who approved the avoidance claim")
     p.add_argument("--reason", required=True, help="Why the spend was avoided")
     p.add_argument("--date", help="Recorded date, YYYY-MM-DD (default: today)")
     p.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER)
@@ -202,26 +246,38 @@ def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     manual = args.resource is not None
-    if manual == (args.baseline_json is not None):
-        parser.error("use either --resource with --baseline-monthly/--revised-monthly, or --baseline-json")
+    artifacts = args.blocked_eval is not None or args.revised_eval is not None
+    if manual == artifacts:
+        parser.error("use either --resource with --baseline-monthly/--revised-monthly, "
+                     "or --blocked-eval with --revised-eval")
     if manual and (args.baseline_monthly is None or args.revised_monthly is None):
         parser.error("--resource requires --baseline-monthly and --revised-monthly")
+    if artifacts:
+        missing = [f for f, v in (("--blocked-eval", args.blocked_eval), ("--revised-eval", args.revised_eval),
+                                  ("--blocked-sha", args.blocked_sha), ("--revised-sha", args.revised_sha),
+                                  ("--approved-by", args.approved_by)) if not v]
+        if missing:
+            parser.error("artifact mode requires " + ", ".join(missing))
     try:
+        skipped = []
         if manual:
             entries = [make_entry(args.pr, args.resource, args.baseline_monthly,
-                                  args.revised_monthly, args.reason, args.date)]
+                                  args.revised_monthly, args.reason, args.date, source="manual")]
         else:
-            entries = entries_from_json(args.pr, args.baseline_json, args.revised_json,
-                                        args.reason, args.date)
+            entries, skipped = entries_from_evals(
+                args.pr, args.blocked_eval, args.revised_eval, args.reason, args.date,
+                blocked_sha=args.blocked_sha, revised_sha=args.revised_sha, approved_by=args.approved_by)
+        for project, resource, why in skipped:
+            print(f"[skipped] {project}/{resource}: {why}")
         if not entries:
             print("No cost reduction between baseline and revised estimates; nothing recorded.")
             return 0
         ledger = load_ledger(args.ledger)
         for entry in entries:
-            print(f"[{upsert(ledger, entry)}] PR {entry['pr']} {entry['resource']}: "
+            print(f"[{upsert(ledger, entry)}] PR {entry['pr']} {entry['project'] + '/' if entry.get('project') else ''}{entry['resource']}: "
                   f"avoided ${entry['avoided_monthly']:.2f}/mo (${entry['avoided_annual']:.2f}/yr)")
         save(ledger, args.ledger, args.summary)
-    except (ValueError, OSError, json.JSONDecodeError) as exc:
+    except (ValueError, KeyError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     t = totals(ledger)
