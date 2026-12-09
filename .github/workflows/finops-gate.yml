@@ -106,6 +106,15 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
 
+      - name: Upload PR Diff Eval Evidence
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-diff-eval
+          path: /tmp/pr-diff-eval.json
+          retention-days: 30
+          if-no-files-found: ignore
+
       - name: Enforce PR Diff Guardrails
         if: github.event_name == 'pull_request'
         run: |
