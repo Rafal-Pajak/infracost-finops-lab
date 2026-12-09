@@ -24,6 +24,8 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from finops_core import load_infracost_json  # noqa: E402
 DEFAULT_LEDGER = ROOT / "docs" / "cost-avoidance-ledger.json"
 DEFAULT_SUMMARY = ROOT / "docs" / "cost-avoidance-summary.md"
 LEDGER_VERSION = 1
@@ -39,22 +41,10 @@ def _cost(value):
 
 
 def parse_infracost_json(path):
-    """Return {resource name: monthly cost} from an Infracost JSON breakdown.
-
-    Reads `projects[].breakdown.resources[]` (CLI breakdown output), falling back to
-    `projects[].resources[]`. Subresources are not summed separately: Infracost already rolls
-    their cost into the parent's `monthlyCost`. Resources without a cost are skipped.
-    """
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+    """Return {resource name: monthly cost} via canonical finops_core Infracost adapter."""
     costs = {}
-    for project in data.get("projects", []):
-        resources = (project.get("breakdown") or {}).get("resources") or project.get("resources") or []
-        for res in resources:
-            name = res.get("name")
-            cost = _cost(res.get("monthlyCost", res.get("monthly_cost")))
-            if name and cost is not None:
-                costs[name] = costs.get(name, 0.0) + cost
+    for rec in load_infracost_json(path):
+        costs[rec.resource_id] = round(costs.get(rec.resource_id, 0.0) + rec.effective_usd, 2)
     return costs
 
 

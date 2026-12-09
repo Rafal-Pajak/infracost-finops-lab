@@ -13,8 +13,12 @@ Usage:
 """
 import argparse
 import csv
+import sys
 from collections import defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from finops_core import load_focus_csv  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_FOCUS_PATH = BASE_DIR / "sample-ai-k8s-focus-3m.csv"
@@ -50,23 +54,25 @@ def to_cents(value):
 
 
 def parse_focus(csv_path):
-    """Return typed Usage records. Money is held as integer cents so sums are exact."""
-    records = []
-    with open(csv_path, mode="r", encoding="utf-8", newline="") as f:
-        for raw in csv.DictReader(f):
-            if raw.get("ChargeCategory", "Usage") != "Usage":
-                continue
-            records.append({
-                "month": raw["BillingPeriodStart"][:7],
-                "domain": raw["ProductDomain"].strip(),
-                "service": raw["ServiceName"],
-                "resource": raw["ResourceId"],
-                "effective": to_cents(raw["EffectiveCost"]),
-                "billed": to_cents(raw["BilledCost"]),
-                "quantity": float(raw["ConsumedQuantity"] or 0),
-                "unit": raw["ConsumedUnit"],
-            })
-    return records
+    """Return typed Usage records via canonical finops_core adapter (exact integer cents)."""
+    canonical = load_focus_csv(
+        csv_path,
+        allocation_fields=("ProductDomain",),
+        shared_ids=NON_DOMAIN_IDS,
+    )
+    return [
+        {
+            "month": r.billing_period,
+            "domain": r.allocation_key,
+            "service": r.service,
+            "resource": r.resource_id,
+            "effective": r.effective_cents,
+            "billed": r.billed_cents,
+            "quantity": r.consumed_quantity,
+            "unit": r.consumed_unit,
+        }
+        for r in canonical
+    ]
 
 
 def parse_telemetry(csv_path):

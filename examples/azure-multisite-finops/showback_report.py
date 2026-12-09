@@ -6,8 +6,12 @@ Usage:
 """
 import argparse
 import csv
+import sys
 from collections import defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from finops_core import load_focus_csv  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_CSV_PATH = BASE_DIR / "sample-focus-export-6m.csv"
@@ -30,21 +34,23 @@ LEVEL_RESOURCE = "Resource"
 
 
 def parse_rows(csv_path):
-    """Return new, typed record dicts for Usage rows. CSV row dicts are never modified."""
-    records = []
-    with open(csv_path, mode="r", encoding="utf-8", newline="") as f:
-        for raw in csv.DictReader(f):
-            if raw.get("ChargeCategory", "Usage") != "Usage":
-                continue
-            records.append({
-                "month": raw["BillingPeriodStart"][:7],
-                "site": raw["x_SiteID"].strip(),
-                "service": raw["ServiceName"],
-                "resource": raw["ResourceId"].strip(),
-                "effective": float(raw["EffectiveCost"]),
-                "billed": float(raw["BilledCost"]),
-            })
-    return records
+    """Return new, typed record dicts for Usage rows via canonical finops_core adapter."""
+    canonical = load_focus_csv(
+        csv_path,
+        allocation_fields=("x_SiteID",),
+        shared_ids=NON_SITE_IDS,
+    )
+    return [
+        {
+            "month": r.billing_period,
+            "site": r.allocation_key,
+            "service": r.service,
+            "resource": r.resource_id,
+            "effective": r.effective_usd,
+            "billed": r.billed_usd,
+        }
+        for r in canonical
+    ]
 
 
 def is_site(site_id):
