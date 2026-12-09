@@ -72,7 +72,7 @@ jobs:
 
           opa eval --format raw -i /tmp/pr-diff-eval.json -d policies/pr_diff_guardrails.rego "data.infracost.pr_diff.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=FinOps PR Diff Soft Guardrail::$w"; done
           opa eval --format pretty -i /tmp/pr-diff-eval.json -d policies/pr_diff_guardrails.rego "data.infracost.pr_diff.deny"
-          opa eval --fail -i /tmp/pr_diff-eval.json -d policies/pr_diff_guardrails.rego "data.infracost.pr_diff.allow" > /dev/null
+          opa eval --fail -i /tmp/pr-diff-eval.json -d policies/pr_diff_guardrails.rego "data.infracost.pr_diff.allow" > /dev/null
 
           opa eval --format raw -i /tmp/infracost-proposed.json -d policies/finops_guardrails.rego "data.infracost.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=FinOps Soft Guardrail::$w"; done
           opa eval --format pretty -i /tmp/infracost-proposed.json -d policies/finops_guardrails.rego "data.infracost.deny"
