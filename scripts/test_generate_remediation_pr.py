@@ -62,7 +62,7 @@ class Base(unittest.TestCase):
         self.register = self.dir / "register.md"
         self.register.write_text(REGISTER, encoding="utf-8")
         self.tf_dir = self.dir / "tf"
-        self.tf_dir.mkdir()
+        self.tf_dir.mkdir(exist_ok=True)
         self.tf = self.tf_dir / "main.tf"
         self.tf.write_text(TF, encoding="utf-8")
 
@@ -224,6 +224,61 @@ class SafetyTests(unittest.TestCase):
         # OPT-001 is Realised: the real azure/ code must already use the target size.
         changes = g.plan_changes(g.DEFAULT_TF_DIR, "Standard_D4s_v5", "Standard_B2ls_v2")
         self.assertEqual(changes, {})
+
+
+class TestRegressionEdgeCases(Base):
+    def test_nested_block_size_attribute_is_not_rewritten(self):
+        src = (
+            'resource "azurerm_linux_virtual_machine" "app" { # prod vm\n'
+            '  name = "vm-app"\n'
+            '  size = "Standard_D4s_v5"\n'
+            '  os_disk {\n'
+            '    size = "Standard_D4s_v5"\n'
+            '  }\n'
+            '}\n'
+        )
+        new, changed = g.rewrite_vm_size(src, "Standard_D4s_v5", "Standard_B2ls_v2")
+        self.assertEqual(changed, 1)
+        self.assertIn('  size = "Standard_B2ls_v2"\n', new)
+        self.assertIn('    size = "Standard_D4s_v5"\n', new)
+
+    def test_non_vm_resource_with_same_size_is_ignored(self):
+        src = (
+            'resource "azurerm_managed_disk" "data" {\n'
+            '  name = "disk-1"\n'
+            '  size = "Standard_D4s_v5"\n'
+            '}\n'
+        )
+        new, changed = g.rewrite_vm_size(src, "Standard_D4s_v5", "Standard_B2ls_v2")
+        self.assertEqual(changed, 0)
+        self.assertEqual(new, src)
+
+    def test_noop_run_exits_0_and_writes_empty_patch(self):
+        root = Path(self._tmp.name)
+        reg = root / "register.md"
+        reg.write_text(REGISTER, encoding="utf-8")
+        tf_dir = root / "tf"
+        tf_dir.mkdir(exist_ok=True)
+        (tf_dir / "main.tf").write_text(
+            'resource "azurerm_linux_virtual_machine" "app" {\n  size = "Standard_B2ls_v2"\n}\n',
+            encoding="utf-8",
+        )
+        patch_out = root / "noop.patch"
+        rc, _, _ = run([
+            "--opportunity-id", "OPT-001",
+            "--register", str(reg),
+            "--tf-dir", str(tf_dir),
+            "--output-patch", str(patch_out),
+        ])
+        self.assertEqual(rc, 0)
+        self.assertEqual(patch_out.read_text(encoding="utf-8"), "")
+
+    def test_bold_and_lowercase_opportunity_id_lookup_is_case_insensitive(self):
+        opps = g.parse_register(
+            "| **OPT-042** | `azure/` | Rightsize VM from `Standard_D4s_v5` to `Standard_B2ls_v2` | `$40` | `$480` | Low | Low | Identified |\n"
+        )
+        opp = g.find_opportunity(opps, "opt-042")
+        self.assertEqual(opp.id, "OPT-042")
 
 
 if __name__ == "__main__":
