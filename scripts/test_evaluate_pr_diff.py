@@ -67,7 +67,8 @@ class TestEvaluatePrDiff(unittest.TestCase):
             ]}}],
         )
         diff = epd.evaluate_diff(base, prop)
-        keys = {"project", "resource", "change_type", "baseline_monthly", "proposed_monthly", "delta_monthly"}
+        keys = {"project", "resource", "change_type", "baseline_monthly", "proposed_monthly", "delta_monthly",
+                "estimate_status"}
         by_res = {c["resource"]: c for c in diff["resource_changes"]}
         for c in by_res.values():
             self.assertEqual(set(c), keys)
@@ -260,6 +261,50 @@ class TestEvaluatePrDiff(unittest.TestCase):
                                "--output-json", str(out), *extra])
             self.assertEqual(rc, 0)
             self.assertIs(json.loads(out.read_text())["approved_delta"], expected, extra)
+
+    def test_estimate_status_complete_incomplete_and_usage(self):
+        base = self._one("base.json", [self._res("aws_instance.a", monthlyCost="10")])
+        prop = self._one("prop.json", [
+            self._res("aws_instance.a", monthlyCost="40"),
+            self._res("aws_instance.free", monthlyCost=None, free=True),
+            self._res("aws_instance.bad", monthlyCost=None, isSupported=False),
+            self._res("aws_lambda_function.fn", monthlyCost=None, costComponents=[
+                {"name": "Requests", "usageBased": True, "monthlyCost": None}]),
+        ])
+        diff = epd.evaluate_diff(base, prop)
+        by_res = {c["resource"]: c for c in diff["resource_changes"]}
+        self.assertEqual(by_res["aws_instance.a"]["estimate_status"], "complete")
+        self.assertEqual(by_res["aws_instance.bad"]["estimate_status"], "incomplete")
+        self.assertEqual(by_res["aws_lambda_function.fn"]["estimate_status"], "usage_unestimated")
+        self.assertNotIn("aws_instance.free", by_res)  # free and unchanged: complete, no delta
+        self.assertEqual(by_res["aws_instance.bad"]["delta_monthly"], 0.0)
+        self.assertEqual(by_res["aws_instance.bad"]["change_type"], "added")
+        self.assertEqual(diff["incomplete_resources"], 2)
+
+    def test_priced_usage_component_is_complete(self):
+        base = self._one("base.json", [self._res("aws_instance.a", monthlyCost="1")])
+        prop = self._one("prop.json", [self._res("aws_instance.a", monthlyCost="5", costComponents=[
+            {"name": "Usage", "usageBased": True, "monthlyCost": "5"}])])
+        diff = epd.evaluate_diff(base, prop)
+        self.assertEqual(diff["resource_changes"][0]["estimate_status"], "complete")
+        self.assertEqual(diff["incomplete_resources"], 0)
+
+    def test_worst_status_wins_between_baseline_and_proposed(self):
+        base = self._one("base.json", [self._res("aws_lambda_function.fn", monthlyCost="5")])
+        prop = self._one("prop.json", [self._res("aws_lambda_function.fn", costComponents=[
+            {"usageBased": True, "monthlyCost": None}])])
+        change = epd.evaluate_diff(base, prop)["resource_changes"][0]
+        self.assertEqual(change["estimate_status"], "usage_unestimated")
+
+    def test_hybrid_resource_with_base_cost_is_complete(self):
+        base = self._one("base.json", [self._res("aws_nat_gateway.gw", monthlyCost="32.85")])
+        prop = self._one("prop.json", [self._res("aws_nat_gateway.gw", monthlyCost="32.85", costComponents=[
+            {"name": "NAT gateway", "monthlyCost": "32.85"},
+            {"name": "Data processed", "usageBased": True, "monthlyCost": None},
+        ])])
+        diff = epd.evaluate_diff(base, prop)
+        self.assertEqual(diff["incomplete_resources"], 0)
+        self.assertEqual(diff["resource_changes"], [])
 
 
 if __name__ == "__main__":
