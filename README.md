@@ -1,6 +1,39 @@
-# Multi-Cloud Shift-Left FinOps & DevSecOps Lab
+# Multi-Cloud FinOps Engineering & Governance Platform (`infracost-finops-lab`)
 
-End-to-end FinOps & Cloud Governance demonstration repository covering **AWS, Azure, and GCP**, designed around a three-layer operating model: **AI-Assisted Authoring**, **Deterministic Shift-Left CI/CD Gates**, and **Run-Time FOCUS 1.0 Showback & Anomaly Detection**.
+Reference repository demonstrating **FinOps Engineering and Cloud Governance** across **AWS, Azure, and GCP** — connecting architectural decisions, Infrastructure-as-Code (IaC) changes, deterministic policy gates, normalized cost analytics, and auditable governance workflows.
+
+The repository combines implemented deterministic controls, working demonstrations on sample datasets, and a structured engineering roadmap. Presence of a module in this repository does not imply live production billing ingestion or full regulatory certification.
+
+## Baseline & Evidence-Based Interpretation
+
+* **Audited Baseline Commit:** `b0f9befd02e8ae9c60d4709c9ffac217ed21be8f`
+* **Detailed Audit Report:** [docs/audit-p0-1.md](docs/audit-p0-1.md) (environment, tool versions, executed commands, and raw verification outputs)
+
+### Capability Matrix (`b0f9befd02e8ae9c60d4709c9ffac217ed21be8f`)
+
+| Area | Status | Input Data | Evidence & Scope |
+| :--- | :--- | :--- | :--- |
+| **Multicloud IaC** | `Implemented` | Declarative HCL (`aws/`, `azure/`, `gcp/`) | Verified via `terraform validate` across 4 root modules (`aws`, `azure`, `gcp`, `examples/azure-multisite-finops`) |
+| **IaC Cost Estimation** | `Implemented` | Terraform + usage models (`infracost.yml`) | `finops-gate.yml` runs `infracost breakdown` and feeds JSON output to OPA |
+| **PR Cost Diff Gate** | `Planned` | Not yet implemented | `finops-gate.yml` currently evaluates `breakdown` only; `baseline` vs. `proposed` diff gate is scheduled for `P0.4` |
+| **Policy as Code (FinOps & AI/K8s)** | `Implemented` | Infracost JSON output | `opa test policies/ -v` → **46/46 PASS** (`finops_guardrails.rego` + `ai_k8s_guardrails.rego`) |
+| **Security & Resilience Controls** | `Implemented` | Terraform & GitHub Actions YAML | `checkov` with `custom_checks/` (DORA/NIS2 & tagging) → **87 TF + 178 GHA checks PASS**, 0 failed |
+| **FOCUS Showback Engine** | `Partial` | Sample CSV (`sample-focus-export-6m.csv`) | `showback_report.py` → **35/35 `unittest` PASS**; shared pool allocation & MoM anomaly detection on sample data |
+| **AI & K8s Unit Economics** | `Partial` | Sample CSVs (`sample-ai-k8s-focus-3m.csv`, telemetry) | `unit_economics_report.py` → **35/35 `unittest` PASS**; cost per 1k transactions & AI token cost on sample data |
+| **Scheduled Reporting** | `Partial` | Committed sample datasets | `focus-showback.yml` & `unit-economics.yml` publish reports to `$GITHUB_STEP_SUMMARY` and artifacts |
+| **Cost Avoidance Ledger** | `Partial` | CLI inputs or Infracost JSON | `record_cost_avoidance.py` → **16/16 `unittest` PASS**; tracks avoided spend separately from realised savings |
+| **Remediation Patch Generator** | `Partial` | `docs/opportunity-register.md` + local TF | `generate_remediation_pr.py` → **27/27 `unittest` PASS**; deterministic Azure VM rightsizing (`--dry-run` / `--apply`) |
+| **Automated PR Creation** | `Planned` | Not yet implemented | `remediation-pr.yml` publishes a manual `--dry-run` patch artifact; it does not commit or open PRs |
+| **Runtime Inventory & Forecasting** | `Planned` | Not yet implemented | Planned after core data contracts (`P0.3`) and PR diff gates (`P0.4`) are established |
+| **AI-Assisted Authoring** | `Implemented` | Local `.claude/` skills & bindings | Accelerates local authoring only; CI/CD enforcement remains 100% deterministic and LLM-free |
+
+### Interpretive Boundaries
+
+1. Reports executed against committed sample CSV files demonstrate calculation logic and reconciliation, not live cloud billing ingestion.
+2. Shared pool allocation proportional to another cost metric is an approximation model and should not be presented as direct telemetry metering without instrumentation.
+3. Pre-deployment IaC cost estimates (`Infracost`) are distinct from actual billed cloud spend.
+4. `Cost Avoidance` (prevented spend from blocked or revised designs) and `Realised Savings` (post-deployment billing reductions) are tracked separately and must not be summed unconditionally.
+5. Technical Checkov controls mapped to DORA/NIS2 support operational resilience governance but do not constitute a declaration of full regulatory compliance.
 
 ## Business Value & Executive Governance
 
@@ -8,57 +41,70 @@ What does the business get out of this, and why continuous FinOps instead of a o
 
 ## Three-Layer Operating Model
 
-1. **Layer 1: AI-Assisted Authoring (Local `.claude/` Skills & Bindings)** — Accelerates Rego policy drafting, Terraform cost modeling, and FinOps query authoring during local development.
-2. **Layer 2: Deterministic Shift-Left Gate (Pre-Commit & `finops-gate.yml`)** — Enforces Checkov custom DORA/NIS2 & tagging rules, Infracost multi-cloud cost breakdown, and pinned OPA `v1.1.0` policy guardrails (verified by 23 unit tests) before deployment.
-3. **Layer 3: Run-Time FOCUS 1.0 Showback (`focus-showback.yml`)** — Processes FOCUS 1.0 billing exports using zero-dependency Python (`showback_report.py`, verified by 35 unit tests), dynamically allocates shared network pools, detects Month-over-Month anomalies, and publishes reports to GitHub Actions Job Summary.
+1. **Layer 1: AI-Assisted Authoring (Local `.claude/` Skills & Bindings)** — Accelerates Rego policy drafting, Terraform cost modeling, and FinOps query authoring during local development while keeping CI/CD deterministic.
+2. **Layer 2: Deterministic Shift-Left Gate (Pre-Commit & `finops-gate.yml`)** — Enforces Checkov custom DORA/NIS2 & tagging rules, Infracost multi-cloud cost breakdown, and pinned OPA `v1.1.0` policy guardrails (**46 unit tests**) before deployment.
+3. **Layer 3: Run-Time FOCUS Showback & Unit Economics (`focus-showback.yml`, `unit-economics.yml`)** — Processes sample FOCUS billing exports and business telemetry using zero-dependency Python (`unittest` verified), dynamically allocates shared pools, detects Month-over-Month anomalies, and publishes reports to GitHub Actions Job Summary.
 
 ## Core Components
 
 ### 1. Shift-Left Cost & Policy Enforcement (Pre-Deployment)
-- **Infracost (`infracost.yml` & `infracost-usage.yml`)** – Multi-cloud IaC cost estimation across AWS, Azure, and GCP combining baseline resource pricing with usage-based modeling.
-- **Checkov (`custom_checks/` & `.checkov.yaml`)** – Security and DORA/NIS2 resilience checks alongside mandatory FinOps cost-allocation tags (`Environment`, `Owner`, `CostCenter`).
-- **Open Policy Agent (`policies/finops_guardrails.rego`)** – Deterministic budget guardrails enforced at both single-resource (`$80/mo`) and project (`$200/mo`) thresholds, verified by 23 Rego unit tests (`policies/finops_guardrails_test.rego`).
-- **Azure Consumption Budgets (`azure/budgets.tf`)** – Runtime subscription-level budget alerts (`€40/mo` actual/forecasted thresholds) complementing pre-deployment USD guardrails.
+* **Infracost (`infracost.yml` & `aws/infracost-usage.yml`)** – Multi-cloud IaC cost estimation across AWS, Azure, and GCP combining baseline resource pricing with usage-based modeling.
+* **Checkov (`custom_checks/` & `.checkov.yaml`)** – Security and DORA/NIS2 resilience checks alongside mandatory FinOps cost-allocation tags (`Environment`, `Owner`, `CostCenter`).
+* **Open Policy Agent (`policies/finops_guardrails.rego` & `policies/ai_k8s_guardrails.rego`)** – Deterministic budget and tagging guardrails enforced at resource and project levels, verified by **46 Rego unit tests**.
+* **Azure Consumption Budgets (`azure/budgets.tf`)** – Subscription-level budget alerts (`€40/mo` actual/forecasted thresholds) complementing pre-deployment USD guardrails.
 
-### 2. Run-Time FOCUS 1.0 Showback & Anomaly Detection (`examples/azure-multisite-finops/`)
-- **Zero-Dependency Showback Engine (`showback_report.py`)** – Standard-library Python processor ingesting FOCUS 1.0 billing data (`EffectiveCost`, `ChargeCategory=Usage`), dynamically discovering sites via `x_SiteID`, and proportionally allocating shared network infrastructure pools (`SHARED`) only to participating sites.
-- **Automated Month-over-Month (MoM) Anomaly Classification** – Flags monthly spend spikes `> +20%` as `SPIKE / ANOMALY` and reductions `< -20%` as `OPTIMIZATION / SAVINGS`.
-- **Cost reconciliation** – The shared pool is the sum of non-site rows (`SHARED` or empty `x_SiteID`) in the export, not a hard-coded value. The allocated table total is checked against the trend total and printed as a reconciliation line.
-- **Automated Reporting (`focus-showback.yml`)** – Scheduled monthly and push-triggered GitHub Actions workflow running 35 `unittest` checks and publishing Mermaid trend charts and allocation tables directly to `$GITHUB_STEP_SUMMARY`.
+### 2. FOCUS Showback & Anomaly Detection (`examples/azure-multisite-finops/`)
+* **Zero-Dependency Showback Engine (`showback_report.py`)** – Standard-library Python processor ingesting sample FOCUS billing data (`EffectiveCost`, `ChargeCategory=Usage`), discovering sites via `x_SiteID`, and proportionally allocating shared network infrastructure pools (`SHARED`) only to participating sites.
+* **Automated Month-over-Month (MoM) Anomaly Classification** – Flags monthly spend spikes `> +20%` as `SPIKE / ANOMALY` and reductions `< -20%` as `OPTIMIZATION / SAVINGS`, alongside granular resource-level anomaly checks.
+* **Cost Reconciliation** – Derives the shared pool dynamically from non-site rows and reconciles allocated table totals against trend totals.
 
-### 2b. AI & Shared Kubernetes Unit Economics (`examples/ai-k8s-unit-economics/`)
-- **Unit economics report (`unit_economics_report.py`)** – Standard-library Python that reads a FOCUS 1.0 export and telemetry, allocates the shared Kubernetes control-plane pool by dedicated node cost, and reports cost per 1k transactions and AI token cost per domain. See [examples/ai-k8s-unit-economics/](examples/ai-k8s-unit-economics/) for the sample data, summary and tests.
+### 3. AI & Shared Kubernetes Unit Economics (`examples/ai-k8s-unit-economics/`)
+* **Unit Economics Report (`unit_economics_report.py`)** – Standard-library Python combining sample FOCUS billing data and business telemetry to allocate shared Kubernetes control-plane pools by dedicated node cost, calculate cost per 1k transactions and AI token cost per domain, and classify MoM spend efficiency (`GOOD SPEND`, `BAD SPEND`, `OPTIMIZED`).
 
-### 2c. Automated Remediation PRs (`scripts/generate_remediation_pr.py`)
-- **Pull Request-as-a-Service** – Standard-library Python that parses [`docs/opportunity-register.md`](docs/opportunity-register.md) and generates a deterministic, idempotent Terraform rightsizing change (`--dry-run`, `--apply`, `--output-patch`). It preserves the mandatory FinOps tags and DORA/NIS2 attributes, and refuses to write otherwise. The manual `remediation-pr.yml` workflow publishes the dry-run diff to the job summary. Nothing is committed automatically.
+### 4. Cost Avoidance & Deterministic Remediation (`scripts/`)
+* **Cost Avoidance Ledger (`scripts/record_cost_avoidance.py`)** – Records monthly and annualised avoided spend from blocked or revised changes into `docs/cost-avoidance-ledger.json` and `docs/cost-avoidance-summary.md` via non-blocking `cost-avoidance.yml`.
+* **Deterministic Remediation Generator (`scripts/generate_remediation_pr.py`)** – Parses [`docs/opportunity-register.md`](docs/opportunity-register.md) and generates idempotent Terraform rightsizing diffs (`--dry-run`, `--apply`, `--output-patch`) while preserving mandatory FinOps tags and DORA/NIS2 attributes. Exposed via manual `remediation-pr.yml` dry-run workflow.
 
-### 3. AI-Assisted Authoring Layer (`.claude/`)
-- Local agent bindings and domain skills (`.claude/BINDINGS.md`, `.claude/skills/`) accelerate Rego policy drafting and FinOps workflows during development, while CI/CD enforcement remains **100% deterministic and independent of LLMs**.
+## Quality Gates & Verification Matrix
 
-## Quality Gates & Test Matrix
-
-| Layer | Tool / Suite | Command | Coverage |
+| Layer | Tool / Suite | Command | Verified Result (`b0f9befd`) |
 | :--- | :--- | :--- | :--- |
-| **IaC Security & Tagging** | Checkov + Custom Checks | `checkov -d . --external-checks-dir custom_checks --config-file .checkov.yaml` | DORA/NIS2 resilience & FinOps tags |
-| **Policy Guardrails** | OPA `v1.1.0` (`opa test`) | `opa test policies/ -v` | **23/23 unit tests** (v2/breakdown schemas, boundaries, deduplication, warn bands) |
-| **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **35/35 unit tests** (dynamic site discovery, shared pool split, cost reconciliation, MoM and granular site/resource anomalies) |
-| **Cost Avoidance Ledger** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | Ledger upsert, Infracost JSON parsing, CLI, seed-summary consistency |
-| **Remediation PR Generator** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | Register parsing, dry-run diff, idempotent apply, tag and DORA/NIS2 preservation, edge cases |
-| **AI & K8s Unit Economics** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/ai-k8s-unit-economics -v` | Shared pool allocation, FOCUS reconciliation, unit costs, AI token cost |
+| **IaC Configuration** | Terraform `v1.17.2` | `terraform -chdir=<dir> validate` | **4/4 root modules VALID** (`aws`, `azure`, `gcp`, `examples/azure-multisite-finops`) |
+| **IaC Security & Tagging** | Checkov `3.4.5` + Custom Checks | `checkov --config-file .checkov.yaml --external-checks-dir custom_checks --quiet --compact` | **87 TF + 178 GHA passed**, 0 failed |
+| **Policy Guardrails** | OPA (`opa test`) | `opa test policies/ -v` | **46/46 unit tests PASS** |
+| **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **35/35 unit tests PASS** |
+| **AI & K8s Unit Economics** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/ai-k8s-unit-economics -v` | **35/35 unit tests PASS** |
+| **Scripts (Avoidance & Remediation)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | **43/43 unit tests PASS** |
+
+## Controlled Roadmap (Phase P0)
+
+Platform evolution is governed through small, independently verified Pull Requests:
+
+* **P0.1 (Current):** Baseline commit audit (`b0f9befd`), evidence-backed Capability Matrix, and documentation alignment.
+* **P0.2:** Regression test hardening across existing showback, unit economics, and script engines.
+* **P0.3:** Canonical internal `Cost Record` contract and schema-validated adapters for existing datasets.
+* **P0.4:** PR Cost Diff Gate (`baseline` vs. `proposed` cost delta, currency/completeness checks, and negative policy tests).
+* **P0.5:** Auditable governance decision trail linking revised PRs to verified `Cost Avoidance` without double-counting.
 
 ## Repository Structure
 
     .claude/                         # AI-assisted authoring skills & bindings
     .github/workflows/
+      cost-avoidance.yml             # Non-blocking cost avoidance ledger recorder
       finops-gate.yml                # Shift-Left CI gate (Checkov + Infracost + pinned OPA)
-      focus-showback.yml             # Scheduled & push FOCUS 1.0 showback + Job Summary
-      remediation-pr.yml             # Remediation generator tests + manual dry-run diff
+      focus-showback.yml             # Scheduled & push FOCUS showback + Job Summary
+      remediation-pr.yml             # Remediation generator tests + manual dry-run patch
+      unit-economics.yml             # Scheduled & push AI/K8s unit economics + Job Summary
     aws/                             # AWS Terraform workloads
     azure/                           # Azure Terraform workloads & Consumption Budgets
     gcp/                             # GCP Terraform workloads
-    custom_checks/                   # Custom Python Checkov rules (DORA/NIS2 & FinOps tags)
-    policies/                        # OPA Rego guardrails & unit test suite
-    examples/azure-multisite-finops/ # FOCUS 1.0 showback engine, sample CSV, summary & tests
-    examples/ai-k8s-unit-economics/  # AI & shared Kubernetes unit economics report, sample data & tests
+    custom_checks/                   # Custom Checkov rules (DORA/NIS2 & FinOps tags)
+    docs/                            # Architecture, audit reports, ledgers & playbooks
+    examples/
+      ai-k8s-unit-economics/         # AI & shared Kubernetes unit economics engine & sample data
+      azure-multisite-finops/        # FOCUS showback engine, sample export, summary & tests
+    policies/                        # OPA Rego guardrails & 46 unit tests
+    scripts/                         # Cost avoidance & deterministic remediation generators
+    infracost.yml                    # Multi-cloud Infracost project configuration
     CONTRIBUTING.md                  # Local development & verification workflow
     README.md
