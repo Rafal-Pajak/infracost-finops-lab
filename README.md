@@ -72,16 +72,17 @@ What does the business get out of this, and why continuous FinOps instead of a o
 | **IaC Configuration** | Terraform `v1.17.2` | `terraform -chdir=<dir> validate` | **4/4 root modules VALID** (`aws`, `azure`, `gcp`, `examples/azure-multisite-finops`) |
 | **IaC Security & Tagging** | Checkov `3.4.5` + Custom Checks | `checkov --config-file .checkov.yaml --external-checks-dir custom_checks --quiet --compact` | **87 TF + 178 GHA passed**, 0 failed |
 | **Policy Guardrails** | OPA (`opa test`) | `opa test policies/ -v` | **46/46 unit tests PASS** |
-| **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **35/35 unit tests PASS** |
-| **AI & K8s Unit Economics** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/ai-k8s-unit-economics -v` | **35/35 unit tests PASS** |
-| **Scripts (Avoidance & Remediation)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | **43/43 unit tests PASS** |
+| **Unified Python Suite** | Python `unittest` (stdlib) | `python3 scripts/run_tests.py -v` | **129/129 unit tests PASS** (all modules) |
+| **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **39/39 unit tests PASS** (incl. negative credits & normalization) |
+| **AI & K8s Unit Economics** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/ai-k8s-unit-economics -v` | **39/39 unit tests PASS** (incl. zero-denominator & credit edge cases) |
+| **Scripts (Avoidance & Remediation)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | **51/51 unit tests PASS** (incl. schema fallback, escaping & AST/block safety) |
 
 ## Controlled Roadmap (Phase P0)
 
 Platform evolution is governed through small, independently verified Pull Requests:
 
-* **P0.1 (Current):** Baseline commit audit (`b0f9befd`), evidence-backed Capability Matrix, and documentation alignment.
-* **P0.2:** Regression test hardening across existing showback, unit economics, and script engines.
+* **P0.1 (Done):** Baseline commit audit (`b0f9befd`), evidence-backed Capability Matrix, and documentation alignment (`docs/audit-p0-1.md`).
+* **P0.2 (Current):** Unified stdlib test runner (`scripts/run_tests.py`) and 16 boundary/regression tests across all Python engines (129/129 total).
 * **P0.3:** Canonical internal `Cost Record` contract and schema-validated adapters for existing datasets.
 * **P0.4:** PR Cost Diff Gate (`baseline` vs. `proposed` cost delta, currency/completeness checks, and negative policy tests).
 * **P0.5:** Auditable governance decision trail linking revised PRs to verified `Cost Avoidance` without double-counting.
@@ -104,7 +105,7 @@ Platform evolution is governed through small, independently verified Pull Reques
       ai-k8s-unit-economics/         # AI & shared Kubernetes unit economics engine & sample data
       azure-multisite-finops/        # FOCUS showback engine, sample export, summary & tests
     policies/                        # OPA Rego guardrails & 46 unit tests
-    scripts/                         # Cost avoidance & deterministic remediation generators
+    scripts/                         # Unified test runner, cost avoidance & remediation generators
     infracost.yml                    # Multi-cloud Infracost project configuration
     CONTRIBUTING.md                  # Local development & verification workflow
     README.md
