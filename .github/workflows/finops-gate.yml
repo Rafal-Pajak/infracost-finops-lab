@@ -5,6 +5,8 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+    # labeled/unlabeled re-run the gate so adding 'finops-approved-delta' takes effect
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
 
 permissions:
@@ -49,6 +51,8 @@ jobs:
       - name: Run Infracost Baseline vs. Proposed Diff & OPA Guardrails
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # Boolean expression only (no untrusted text); approval = PR carries this label.
+          FINOPS_APPROVED_DELTA: ${{ contains(github.event.pull_request.labels.*.name, 'finops-approved-delta') }}
         run: |
           set -euo pipefail
           infracost breakdown --config-file infracost.yml --format json --out-file /tmp/infracost-proposed.json
@@ -56,7 +60,12 @@ jobs:
 
           if [ -n "${BASE_SHA}" ]; then
             git worktree add --detach /tmp/base-repo "${BASE_SHA}"
-            infracost breakdown --config-file /tmp/base-repo/infracost.yml --format json --out-file /tmp/infracost-baseline.json
+            if [ -f /tmp/base-repo/infracost.yml ]; then
+              infracost breakdown --config-file /tmp/base-repo/infracost.yml --format json --out-file /tmp/infracost-baseline.json
+            else
+              echo "::warning title=FinOps PR Diff::No infracost.yml at base commit; evaluating without baseline."
+              rm -f /tmp/infracost-baseline.json
+            fi
             git worktree remove --force /tmp/base-repo
           else
             cp /tmp/infracost-proposed.json /tmp/infracost-baseline.json

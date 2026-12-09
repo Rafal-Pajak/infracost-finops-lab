@@ -8,6 +8,12 @@ import rego.v1
 max_unapproved_delta := 50
 warn_delta_threshold := 20
 
+# Payloads from older evaluators lack has_baseline; treat them as having a baseline.
+has_baseline := object.get(input, "has_baseline", true)
+
+# Only a literal boolean true approves the delta (strings such as "false" must not).
+delta_approved if object.get(input, "approved_delta", false) == true
+
 # Rule 1: Currency must be strictly USD across both baseline and proposed breakdowns
 deny contains msg if {
 	input.currency != "USD"
@@ -29,11 +35,25 @@ deny contains msg if {
 # Rule 3: Monthly PR cost increase above $50/mo requires explicit FinOps approval
 deny contains msg if {
 	input.currency == "USD"
+	has_baseline
 	delta := to_number(input.delta_monthly)
 	delta > max_unapproved_delta
-	not input.approved_delta
+	not delta_approved
 	msg := sprintf(
 		"FINOPS DIFF GUARDRAIL: PR increases monthly cloud spend by $%v/mo (exceeds $%v/mo unapproved PR delta limit).",
+		[delta, max_unapproved_delta],
+	)
+}
+
+# Rule 3b: Without a baseline the whole proposed cost counts as the delta
+deny contains msg if {
+	input.currency == "USD"
+	not has_baseline
+	delta := to_number(input.delta_monthly)
+	delta > max_unapproved_delta
+	not delta_approved
+	msg := sprintf(
+		"FINOPS DIFF GUARDRAIL: No baseline available and proposed spend of $%v/mo exceeds the $%v/mo unapproved PR delta limit (add the 'finops-approved-delta' label or provide a baseline).",
 		[delta, max_unapproved_delta],
 	)
 }
@@ -44,10 +64,20 @@ warn contains msg if {
 	delta := to_number(input.delta_monthly)
 	delta > warn_delta_threshold
 	delta <= max_unapproved_delta
-	not input.approved_delta
+	has_baseline
+	not delta_approved
 	msg := sprintf(
 		"FINOPS DIFF WARNING: PR increases monthly cloud spend by $%v/mo, approaching the $%v/mo unapproved PR delta limit.",
 		[delta, max_unapproved_delta],
+	)
+}
+
+# Rule 4b: Missing baseline is always surfaced, even when the cost is within limits
+warn contains msg if {
+	not has_baseline
+	msg := sprintf(
+		"FINOPS DIFF WARNING: No baseline available; delta is the full proposed cost of $%v/mo.",
+		[to_number(input.delta_monthly)],
 	)
 }
 
