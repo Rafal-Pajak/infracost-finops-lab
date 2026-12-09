@@ -11,15 +11,21 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from checkov.common.models.enums import CheckResult  # noqa: E402
-from custom_checks.dora_nis2_resilience import (  # noqa: E402
-    DoraAzureKeyVaultResilienceCheck,
-    DoraRdsBackupAndEncryptionCheck,
-)
+try:
+    from checkov.common.models.enums import CheckResult
+    from custom_checks.dora_nis2_resilience import (
+        DoraAzureKeyVaultResilienceCheck,
+        DoraRdsBackupAndEncryptionCheck,
+    )
+except ModuleNotFoundError:
+    CheckResult = None
+    DoraAzureKeyVaultResilienceCheck = None
+    DoraRdsBackupAndEncryptionCheck = None
 
 CUSTOM_CHECKS_DIR = REPO_ROOT / "custom_checks"
 
 
+@unittest.skipIf(CheckResult is None, "checkov package not installed")
 class TestDoraResiliencePythonChecks(unittest.TestCase):
     def test_rds_check_passes_when_encrypted_and_retention_at_least_7(self):
         check = DoraRdsBackupAndEncryptionCheck()
