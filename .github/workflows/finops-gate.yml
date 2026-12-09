@@ -16,6 +16,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Run Python FinOps Unit Tests
+        run: python3 scripts/run_tests.py -v
 
       - name: Run Checkov (Security & FinOps Tagging)
         uses: bridgecrewio/checkov-action@v12
@@ -41,14 +46,38 @@ jobs:
           rm -f /tmp/opa_linux_amd64_static.sha256
           opa test policies/ -v
 
-      - name: Run Infracost Breakdown & OPA Guardrails
+      - name: Run Infracost Baseline vs. Proposed Diff & OPA Guardrails
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          infracost breakdown --config-file infracost.yml --format json --out-file /tmp/infracost-out.json
-          infracost output --path /tmp/infracost-out.json --format table
-          opa eval --format raw -i /tmp/infracost-out.json -d policies/finops_guardrails.rego "data.infracost.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=FinOps Soft Guardrail::$w"; done
-          opa eval --format pretty -i /tmp/infracost-out.json -d policies/finops_guardrails.rego "data.infracost.deny"
-          opa eval --fail -i /tmp/infracost-out.json -d policies/finops_guardrails.rego "data.infracost.allow" > /dev/null
-          opa eval --format raw -i /tmp/infracost-out.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=AI/K8s Soft Guardrail::$w"; done
-          opa eval --format pretty -i /tmp/infracost-out.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.deny"
-          opa eval --fail -i /tmp/infracost-out.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.allow" > /dev/null
+          infracost breakdown --config-file infracost.yml --format json --out-file /tmp/infracost-proposed.json
+          infracost output --path /tmp/infracost-proposed.json --format table
+
+          if [ -n "${BASE_SHA}" ]; then
+            git worktree add --detach /tmp/base-repo "${BASE_SHA}"
+            infracost breakdown --config-file /tmp/base-repo/infracost.yml --format json --out-file /tmp/infracost-baseline.json
+            git worktree remove --force /tmp/base-repo
+          else
+            cp /tmp/infracost-proposed.json /tmp/infracost-baseline.json
+          fi
+
+          python3 scripts/evaluate_pr_diff.py \
+            --baseline-json /tmp/infracost-baseline.json \
+            --proposed-json /tmp/infracost-proposed.json \
+            --output-json /tmp/pr-diff-eval.json \
+            --output-md /tmp/pr-diff-summary.md
+
+          cat /tmp/pr-diff-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+          opa eval --format raw -i /tmp/pr-diff-eval.json -d policies/pr_diff_guardrails.rego "data.infracost.pr_diff.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=FinOps PR Diff Soft Guardrail::$w"; done
+          opa eval --format pretty -i /tmp/pr-diff-eval.json -d policies/pr_diff_guardrails.rego "data.infracost.pr_diff.deny"
+          opa eval --fail -i /tmp/pr-diff-eval.json -d policies/pr_diff_guardrails.rego "data.infracost.pr_diff.allow" > /dev/null
+
+          opa eval --format raw -i /tmp/infracost-proposed.json -d policies/finops_guardrails.rego "data.infracost.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=FinOps Soft Guardrail::$w"; done
+          opa eval --format pretty -i /tmp/infracost-proposed.json -d policies/finops_guardrails.rego "data.infracost.deny"
+          opa eval --fail -i /tmp/infracost-proposed.json -d policies/finops_guardrails.rego "data.infracost.allow" > /dev/null
+
+          opa eval --format raw -i /tmp/infracost-proposed.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=AI/K8s Soft Guardrail::$w"; done
+          opa eval --format pretty -i /tmp/infracost-proposed.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.deny"
+          opa eval --fail -i /tmp/infracost-proposed.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.allow" > /dev/null
