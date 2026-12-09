@@ -137,5 +137,45 @@ class TestSeedLedger(unittest.TestCase):
         self.assertEqual(rca.DEFAULT_SUMMARY.read_text(encoding="utf-8"), rca.render_summary(ledger))
 
 
+class TestRegressionEdgeCases(TmpCase):
+    def test_parses_top_level_resources_fallback_and_aggregates_duplicates(self):
+        payload = {
+            "projects": [
+                {"resources": [{"name": "aws_nat_gateway.nat", "monthlyCost": "45.00"}]},
+                {"resources": [{"name": "aws_nat_gateway.nat", "monthly_cost": 15.50}]},
+            ]
+        }
+        path = self.write_json("fallback.json", payload)
+        parsed = rca.parse_infracost_json(path)
+        self.assertEqual(parsed, {"aws_nat_gateway.nat": 60.50})
+
+    def test_pipe_character_in_reason_is_escaped_in_markdown_table(self):
+        entry = rca.make_entry(12, "aws_instance.gpu", 300.0, 100.0, "Rule A | Rule B", recorded="2026-12-09")
+        ledger = {"version": 1, "entries": [entry]}
+        md = rca.render_summary(ledger)
+        self.assertIn("Rule A / Rule B", md)
+        self.assertNotIn("Rule A | Rule B", md)
+
+    def test_missing_or_corrupt_json_file_returns_exit_code_1(self):
+        missing = self.dir / "does-not-exist.json"
+        self.assertEqual(
+            self.run_main("--pr", "9", "--baseline-json", str(missing), "--reason", "test"),
+            1,
+        )
+        corrupt = self.dir / "bad.json"
+        corrupt.write_text("{not-valid-json", encoding="utf-8")
+        self.assertEqual(
+            self.run_main("--pr", "9", "--baseline-json", str(corrupt), "--reason", "test"),
+            1,
+        )
+
+    def test_corrupt_existing_ledger_returns_exit_code_1(self):
+        self.ledger.write_text('{"version": 1, "entries": "not-a-list"}', encoding="utf-8")
+        rc = self.run_main(
+            "--pr", "9", "--resource", "r", "--baseline-monthly", "50", "--revised-monthly", "20", "--reason", "x"
+        )
+        self.assertEqual(rc, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

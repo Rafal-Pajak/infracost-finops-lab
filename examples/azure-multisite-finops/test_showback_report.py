@@ -300,5 +300,51 @@ class TestInputNotMutated(CsvTestCase):
         self.assertIsInstance(records[0]["effective"], float)
 
 
+class TestRegressionEdgeCases(CsvTestCase):
+    def test_negative_credit_row_reconciles_to_the_cent(self):
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Machines", "SITE-A", 100.00),
+            usage_row("2026-01", "Virtual Machines", "SITE-A", -15.25),
+            usage_row("2026-01", "Virtual Network", "SHARED", 20.00),
+        ])
+        report = sr.build_report(path)
+        self.assertTrue(report["reconciled"])
+        self.assertEqual(report["table_total"], 104.75)
+        self.assertEqual(report["latest_shared"]["SITE-A"], 20.00)
+
+    def test_multiple_resources_per_site_sum_before_pool_allocation(self):
+        row1 = usage_row("2026-01", "Virtual Network", "SITE-A", 30.00)
+        row1[3] = "vnet-1"
+        row2 = usage_row("2026-01", "Virtual Network", "SITE-A", 30.00)
+        row2[3] = "vnet-2"
+        row3 = usage_row("2026-01", "Virtual Network", "SITE-B", 20.00)
+        row3[3] = "vnet-3"
+        row4 = usage_row("2026-01", "Virtual Network", "SHARED", 40.00)
+        row4[3] = "hub-gw"
+        path = self.write_csv([row1, row2, row3, row4])
+        report = sr.build_report(path)
+        self.assertEqual(report["latest_shared"], {"SITE-A": 30.00, "SITE-B": 10.00})
+        self.assertTrue(report["reconciled"])
+
+    def test_whitespace_and_mixed_case_site_ids_are_normalized(self):
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Machines", " site-a ", 50.00),
+            usage_row("2026-01", "Virtual Network", " Shared ", 10.00),
+        ])
+        report = sr.build_report(path)
+        self.assertEqual(report["sites"], ["site-a"])
+        self.assertEqual(report["shared_pool"], 10.00)
+        self.assertTrue(report["reconciled"])
+
+    def test_markdown_renders_savings_classification(self):
+        path = self.write_csv([
+            usage_row("2026-01", "Virtual Machines", "SITE-A", 200.00),
+            usage_row("2026-02", "Virtual Machines", "SITE-A", 140.00),
+        ])
+        md = sr.render_markdown(sr.build_report(path))
+        self.assertIn(sr.LABEL_SAVINGS, md)
+        self.assertIn("-30.0%", md)
+
+
 if __name__ == "__main__":
     unittest.main()
