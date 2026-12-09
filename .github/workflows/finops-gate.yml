@@ -79,10 +79,50 @@ jobs:
 
           cat /tmp/pr-diff-summary.md >> "$GITHUB_STEP_SUMMARY"
 
-          opa eval --format raw -i /tmp/pr-diff-eval.json -d policies/pr_diff_guardrails.rego "data.infracost.pr_diff.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=FinOps PR Diff Soft Guardrail::$w"; done
-          opa eval --format pretty -i /tmp/pr-diff-eval.json -d policies/pr_diff_guardrails.rego "data.infracost.pr_diff.deny"
+      - name: Evaluate PR Diff Guardrails & Render Sticky Comment
+        if: github.event_name == 'pull_request'
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          # Full result (deny + warn); no --fail so the comment is always produced before enforcement.
+          opa eval --format json -i /tmp/pr-diff-eval.json -d policies/pr_diff_guardrails.rego "data.infracost.pr_diff" > /tmp/pr-diff-opa-result.json
+
+          python3 scripts/render_pr_comment.py \
+            --diff-json /tmp/pr-diff-eval.json \
+            --opa-json /tmp/pr-diff-opa-result.json \
+            --output-md /tmp/pr-diff-comment.md \
+            --run-url "${RUN_URL}"
+
+          jq -r '.result[0].expressions[0].value.warn // [] | .[]' /tmp/pr-diff-opa-result.json | while IFS= read -r w; do echo "::warning title=FinOps PR Diff Soft Guardrail::$w"; done
+          jq -r '.result[0].expressions[0].value.deny // [] | .[]' /tmp/pr-diff-opa-result.json | while IFS= read -r d; do echo "::error title=FinOps PR Diff Guardrail::$d"; done
+
+      - name: Upload PR Comment Artifact
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-diff-comment
+          path: /tmp/pr-diff-comment.md
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Enforce PR Diff Guardrails
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          if [ "$(jq '.result[0].expressions[0].value.deny // [] | length' /tmp/pr-diff-opa-result.json)" -gt 0 ]; then
+            echo "::error title=FinOps PR Diff Gate::Blocked by PR diff guardrails (see PR comment / Job Summary)."
+            exit 1
+          fi
+
+      - name: Enforce PR Diff Guardrails (non-PR events)
+        if: github.event_name != 'pull_request'
+        run: |
           opa eval --fail -i /tmp/pr-diff-eval.json -d policies/pr_diff_guardrails.rego "data.infracost.pr_diff.allow" > /dev/null
 
+      - name: Run Project OPA Guardrails
+        run: |
+          set -euo pipefail
           opa eval --format raw -i /tmp/infracost-proposed.json -d policies/finops_guardrails.rego "data.infracost.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=FinOps Soft Guardrail::$w"; done
           opa eval --format pretty -i /tmp/infracost-proposed.json -d policies/finops_guardrails.rego "data.infracost.deny"
           opa eval --fail -i /tmp/infracost-proposed.json -d policies/finops_guardrails.rego "data.infracost.allow" > /dev/null
@@ -90,3 +130,39 @@ jobs:
           opa eval --format raw -i /tmp/infracost-proposed.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=AI/K8s Soft Guardrail::$w"; done
           opa eval --format pretty -i /tmp/infracost-proposed.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.deny"
           opa eval --fail -i /tmp/infracost-proposed.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.allow" > /dev/null
+
+  publish-pr-comment:
+    needs: [finops-and-security]
+    # Fork PRs get a read-only token; they are skipped here and keep the Job Summary only.
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Download PR Comment Artifact
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: pr-diff-comment
+          path: ${{ runner.temp }}/pr-comment
+
+      - name: Create or Update Sticky PR Comment
+        if: steps.download.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMENT_FILE: ${{ runner.temp }}/pr-comment/pr-diff-comment.md
+        run: |
+          set -euo pipefail
+          MARKER='<!-- finops-pr-diff-bot -->'
+          grep -qF "${MARKER}" "${COMMENT_FILE}"
+          comment_id="$(gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"${MARKER}\"))) | .id" | head -n1)"
+          if [ -n "${comment_id}" ]; then
+            gh api --method PATCH "repos/${REPO}/issues/comments/${comment_id}" -F "body=@${COMMENT_FILE}" > /dev/null
+          else
+            gh api --method POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -F "body=@${COMMENT_FILE}" > /dev/null
+          fi
