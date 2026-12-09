@@ -1,9 +1,11 @@
 """Unit tests for scripts/evaluate_pr_diff.py."""
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evaluate_pr_diff as epd  # noqa: E402
@@ -99,6 +101,123 @@ class TestEvaluatePrDiff(unittest.TestCase):
         parsed = json.loads(out_json.read_text(encoding="utf-8"))
         self.assertEqual(parsed["delta_monthly"], -15.0)
         self.assertIn("PR FinOps Cost Diff Summary", out_md.read_text(encoding="utf-8"))
+
+    def _res(self, name, **extra):
+        return {"name": name, **extra}
+
+    def _one(self, name, resources, summary=None, **top):
+        payload = {"currency": "USD", "projects": [{"name": "p", "breakdown": {"resources": resources}}], **top}
+        if summary is not None:
+            payload["summary"] = summary
+        path = self.dir / name
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        return path
+
+    def test_detects_incomplete_from_summary_and_null_cost_resources(self):
+        base = self._one("base.json", [self._res("aws_instance.a", monthlyCost="10")])
+        prop = self._one(
+            "prop.json",
+            [
+                self._res("aws_instance.a", monthlyCost="10"),
+                self._res("aws_instance.b", monthlyCost=None),
+                self._res("aws_instance.c", monthlyCost=None, free=True),
+                self._res("aws_instance.d", monthlyCost=None, hourlyCost="0.01"),
+                self._res("aws_vpc.main", monthlyCost=None),
+                self._res("azurerm_resource_group.rg", monthlyCost=None),
+            ],
+            summary={"totalUnsupportedResources": 2, "totalUnpricedResources": 0},
+        )
+        diff = epd.evaluate_diff(base, prop)
+        self.assertEqual(diff["incomplete_resources"], 3)  # 2 unsupported + 1 null-priced
+        self.assertEqual(diff["incomplete_detail"], {"baseline": 0, "proposed": 3, "manual": 0})
+
+    def test_unpriced_summary_is_not_double_counted_with_null_resources(self):
+        base = self._one("base.json", [self._res("aws_instance.a", monthlyCost="1")])
+        prop = self._one(
+            "prop.json",
+            [self._res("aws_instance.a", monthlyCost="1"), self._res("aws_instance.b", monthlyCost=None)],
+            summary={"totalUnpricedResources": 1},
+        )
+        self.assertEqual(epd.evaluate_diff(base, prop)["incomplete_resources"], 1)
+
+    def test_complete_estimate_reports_zero_incomplete(self):
+        base = self._one("base.json", [self._res("aws_instance.a", monthlyCost="1")])
+        self.assertEqual(epd.evaluate_diff(base, base)["incomplete_resources"], 0)
+
+    def test_manual_incomplete_floor_applies(self):
+        base = self._one("base.json", [self._res("aws_instance.a", monthlyCost="1")])
+        self.assertEqual(epd.evaluate_diff(base, base, incomplete_resources=4)["incomplete_resources"], 4)
+
+    def test_missing_empty_and_projectless_baseline_have_no_baseline(self):
+        prop = self._one("prop.json", [self._res("aws_instance.a", monthlyCost="20")])
+        empty = self.dir / "empty.json"
+        empty.write_text("  \n", encoding="utf-8")
+        projectless = self.dir / "none.json"
+        projectless.write_text(json.dumps({"currency": "USD", "projects": []}), encoding="utf-8")
+        for baseline in (self.dir / "missing.json", empty, projectless):
+            diff = epd.evaluate_diff(baseline, prop)
+            self.assertFalse(diff["has_baseline"], baseline.name)
+            self.assertEqual(diff["baseline_monthly"], 0.0)
+            self.assertEqual(diff["delta_monthly"], 20.0)
+            self.assertIsNone(diff["delta_pct"])
+
+    def test_zero_cost_baseline_is_still_a_baseline(self):
+        base = self._one("base.json", [])
+        prop = self._one("prop.json", [self._res("aws_instance.a", monthlyCost="20")])
+        diff = epd.evaluate_diff(base, prop)
+        self.assertTrue(diff["has_baseline"])
+        self.assertEqual(diff["baseline_monthly"], 0.0)
+
+    def test_markdown_distinguishes_missing_baseline_from_zero(self):
+        prop = self._one("prop.json", [self._res("aws_instance.a", monthlyCost="20")])
+        missing_md = epd.render_markdown(epd.evaluate_diff(self.dir / "missing.json", prop))
+        zero_md = epd.render_markdown(epd.evaluate_diff(self._one("base.json", []), prop))
+        self.assertIn("no baseline", missing_md)
+        self.assertNotIn("no baseline", zero_md)
+        self.assertIn("$0.00/mo", zero_md)
+
+    def test_malformed_baseline_is_still_an_error(self):
+        bad = self.dir / "bad.json"
+        bad.write_text("{not json", encoding="utf-8")
+        prop = self._one("prop.json", [])
+        rc = epd.main(["--baseline-json", str(bad), "--proposed-json", str(prop),
+                       "--output-json", str(self.dir / "o.json")])
+        self.assertEqual(rc, 1)
+
+    def test_resolve_approved_delta_sources(self):
+        self.assertFalse(epd.resolve_approved_delta(env={}))
+        self.assertTrue(epd.resolve_approved_delta(True, env={}))
+        self.assertTrue(epd.resolve_approved_delta(env={"FINOPS_APPROVED_DELTA": "true"}))
+        self.assertFalse(epd.resolve_approved_delta(env={"FINOPS_APPROVED_DELTA": "false"}))
+        self.assertFalse(epd.resolve_approved_delta(env={"FINOPS_APPROVED_DELTA": "maybe"}))
+
+        event = self.dir / "event.json"
+        event.write_text(json.dumps({"pull_request": {"labels": [{"name": "finops-approved-delta"}]}}))
+        self.assertTrue(epd.resolve_approved_delta(env={}, metadata_path=event))
+        simple = self.dir / "simple.json"
+        simple.write_text(json.dumps({"labels": ["bug"]}))
+        self.assertFalse(epd.resolve_approved_delta(env={}, metadata_path=simple))
+
+    def test_cli_approved_delta_from_flag_label_and_env(self):
+        base = self._one("base.json", [self._res("aws_instance.a", monthlyCost="1")])
+        prop = self._one("prop.json", [self._res("aws_instance.a", monthlyCost="1")])
+        event = self.dir / "event.json"
+        event.write_text(json.dumps({"pull_request": {"labels": [{"name": "finops-approved-delta"}]}}))
+        cases = [
+            ([], {}, False),
+            (["--approved-delta"], {}, True),
+            (["--pr-metadata-json", str(event)], {}, True),
+            ([], {"FINOPS_APPROVED_DELTA": "1"}, True),
+        ]
+        for extra, env, expected in cases:
+            out = self.dir / "o.json"
+            with mock.patch.dict("os.environ", env, clear=False):
+                if not env:
+                    os.environ.pop("FINOPS_APPROVED_DELTA", None)
+                rc = epd.main(["--baseline-json", str(base), "--proposed-json", str(prop),
+                               "--output-json", str(out), *extra])
+            self.assertEqual(rc, 0)
+            self.assertIs(json.loads(out.read_text())["approved_delta"], expected, extra)
 
 
 if __name__ == "__main__":
