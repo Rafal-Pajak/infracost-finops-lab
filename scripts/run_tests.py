@@ -6,6 +6,7 @@ restored afterwards, and top-level helper modules it imported are dropped from `
 same-named modules in different directories cannot shadow each other. Duplicate ``test_*.py``
 basenames across directories are rejected up front.
 """
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -84,6 +85,13 @@ def main(argv=None):
         f"  {'TOTAL discovered':<45} {sum(n for _, n in per_dir):>4}  |  run={result.testsRun} "
         f"failures={len(result.failures)} errors={len(result.errors)} skipped={len(result.skipped)}"
     )
+    require_checkov = os.environ.get("REQUIRE_CHECKOV", "").strip().lower() in {"1", "true", "yes"}
+    if require_checkov and result.skipped:
+        print(
+            f"error: REQUIRE_CHECKOV=1 set, but {len(result.skipped)} test(s) were skipped",
+            file=sys.stderr,
+        )
+        return 1
     return 0 if result.wasSuccessful() and not empty else 1
 
 

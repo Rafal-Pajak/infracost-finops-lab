@@ -1,11 +1,14 @@
 """Unit and HCL integration tests for Checkov custom_checks/ rules."""
 
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+REQUIRE_CHECKOV = os.environ.get("REQUIRE_CHECKOV", "").strip().lower() in {"1", "true", "yes"}
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -25,7 +28,7 @@ except ModuleNotFoundError:
 CUSTOM_CHECKS_DIR = REPO_ROOT / "custom_checks"
 
 
-@unittest.skipIf(CheckResult is None, "checkov package not installed")
+@unittest.skipIf(CheckResult is None and not REQUIRE_CHECKOV, "checkov package not installed")
 class TestDoraResiliencePythonChecks(unittest.TestCase):
     def test_rds_check_passes_when_encrypted_and_retention_at_least_7(self):
         check = DoraRdsBackupAndEncryptionCheck()
@@ -86,7 +89,7 @@ class TestDoraResiliencePythonChecks(unittest.TestCase):
         )
 
 
-@unittest.skipUnless(shutil.which("checkov"), "checkov CLI not installed")
+@unittest.skipUnless(shutil.which("checkov") or REQUIRE_CHECKOV, "checkov CLI not installed")
 class TestFinOpsTagYamlChecks(unittest.TestCase):
     def _run_checkov_on_hcl(self, hcl: str, check_id: str) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as tmpdir:
