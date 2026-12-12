@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -30,8 +32,10 @@ class TmpCase(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
-    def run_main(self, *args):
-        return rca.main([*args, "--ledger", str(self.ledger), "--summary", str(self.summary)])
+    def run_main(self, *args, stdout=None):
+        out = stdout if stdout is not None else io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            return rca.main([*args, "--ledger", str(self.ledger), "--summary", str(self.summary)])
 
 
 class TestMakeEntry(unittest.TestCase):
@@ -261,11 +265,8 @@ class TestEvalCli(TmpCase):
         return [x for kv in flags.items() for x in kv if x is not None]
 
     def test_records_entry_and_prints_skipped(self):
-        import contextlib
-        import io
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            self.assertEqual(self.run_main(*self.args()), 0)
+        self.assertEqual(self.run_main(*self.args(), stdout=out), 0)
         self.assertIn("[skipped] proj/odd: blocked_incomplete", out.getvalue())
         e = json.loads(self.ledger.read_text())["entries"][0]
         self.assertEqual((e["avoided_monthly"], e["approved_by"]), (60.0, "alice"))
