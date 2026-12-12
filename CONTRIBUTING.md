@@ -11,17 +11,17 @@ All changes to Terraform modules, OPA policies, or the FOCUS 1.0 showback engine
 
 ## 2. Running Test Suites Locally
 
-Run OPA policy unit tests (23 tests):
+Run OPA policy unit tests (78 tests):
 
     opa test policies/ -v
 
-Run FOCUS showback unit tests (35 tests):
+Run FOCUS showback unit tests (39 tests):
 
     python3 -m unittest discover -s examples/azure-multisite-finops -v
 
-Run cost avoidance script tests:
+Run the unified Python test suite across all modules (217 tests; set `REQUIRE_CHECKOV=1` to fail if `checkov` is not installed):
 
-    python3 -m unittest discover -s scripts -v
+    REQUIRE_CHECKOV=1 python3 scripts/run_tests.py -v
 
 The same command also runs the remediation PR generator tests (`scripts/test_generate_remediation_pr.py`). Preview a remediation for an Opportunity Register entry (never writes; use `--apply` to edit the `.tf` files, `--output-patch FILE` to save the diff):
 
