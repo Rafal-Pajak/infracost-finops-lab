@@ -20,6 +20,7 @@ Re-recording the same (pr, project, resource) updates the existing entry instead
 """
 import argparse
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -30,8 +31,53 @@ DEFAULT_SUMMARY = ROOT / "docs" / "cost-avoidance-summary.md"
 LEDGER_VERSION = 1
 MONTHS_PER_YEAR = 12
 
+PR_NUMBER_RE = re.compile(r"^[1-9][0-9]*$")
+RUN_ID_RE = re.compile(r"^[1-9][0-9]*$")
+GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+
+
+def validate_pr_number(value, *, allow_seed=False):
+    text = str(value).strip()
+    if allow_seed and text.startswith("lab-seed-"):
+        return text
+    if not PR_NUMBER_RE.match(text):
+        raise ValueError(f"Invalid PR number {value!r}: expected a positive integer (e.g. 42)")
+    return text
+
+
+def validate_git_sha(value, label):
+    if value is None or not GIT_SHA_RE.match(str(value).strip()):
+        raise ValueError(
+            f"Invalid {label} {value!r}: expected 7 to 40 hexadecimal characters"
+        )
+    return str(value).strip().lower()
+
+
+def validate_run_id(value, label):
+    text = str(value).strip()
+    if not RUN_ID_RE.match(text):
+        raise ValueError(
+            f"Invalid {label} {value!r}: expected a positive integer GitHub Actions run ID"
+        )
+    return text
+
+
+def validate_iso_date(value):
+    if value is None:
+        return date.today().isoformat()
+    try:
+        return date.fromisoformat(str(value).strip()).isoformat()
+    except ValueError as exc:
+        raise ValueError(f"Invalid date {value!r}: expected YYYY-MM-DD") from exc
+
 
 def make_entry(pr, resource, baseline, revised, reason, recorded=None, **extra):
+    is_illustrative = bool(extra.get("illustrative"))
+    pr_str = validate_pr_number(pr, allow_seed=is_illustrative)
+    if not str(resource or "").strip():
+        raise ValueError("Resource name cannot be empty")
+    if not str(reason or "").strip():
+        raise ValueError("Reason cannot be empty")
     if baseline < 0 or revised < 0:
         raise ValueError("Monthly costs cannot be negative")
     avoided = round(baseline - revised, 2)
@@ -39,15 +85,24 @@ def make_entry(pr, resource, baseline, revised, reason, recorded=None, **extra):
         raise ValueError(
             f"No cost avoided for {resource}: baseline ${baseline:.2f} is not above revised ${revised:.2f}"
         )
+    if "blocked_sha" in extra and extra["blocked_sha"] is not None:
+        extra["blocked_sha"] = validate_git_sha(extra["blocked_sha"], "blocked_sha")
+    if "revised_sha" in extra and extra["revised_sha"] is not None:
+        extra["revised_sha"] = validate_git_sha(extra["revised_sha"], "revised_sha")
+    if "blocked_run_id" in extra and extra["blocked_run_id"] is not None:
+        extra["blocked_run_id"] = validate_run_id(extra["blocked_run_id"], "blocked_run_id")
+    if "revised_run_id" in extra and extra["revised_run_id"] is not None:
+        extra["revised_run_id"] = validate_run_id(extra["revised_run_id"], "revised_run_id")
+
     entry = {
-        "pr": str(pr),
+        "pr": pr_str,
         "resource": resource,
         "baseline_monthly": round(baseline, 2),
         "revised_monthly": round(revised, 2),
         "avoided_monthly": avoided,
         "avoided_annual": round(avoided * MONTHS_PER_YEAR, 2),
         "reason": reason,
-        "recorded": recorded or date.today().isoformat(),
+        "recorded": validate_iso_date(recorded),
     }
     entry.update(extra)
     return entry
@@ -73,6 +128,16 @@ def entries_from_evals(pr, blocked_path, revised_path, reason, recorded=None, **
     The avoided amount is floored at the pre-change baseline: only spend above what already
     existed counts as avoided.
     """
+    validate_pr_number(pr)
+    if "blocked_sha" in extra and extra["blocked_sha"] is not None:
+        extra["blocked_sha"] = validate_git_sha(extra["blocked_sha"], "blocked_sha")
+    if "revised_sha" in extra and extra["revised_sha"] is not None:
+        extra["revised_sha"] = validate_git_sha(extra["revised_sha"], "revised_sha")
+    if "blocked_run_id" in extra and extra["blocked_run_id"] is not None:
+        extra["blocked_run_id"] = validate_run_id(extra["blocked_run_id"], "blocked_run_id")
+    if "revised_run_id" in extra and extra["revised_run_id"] is not None:
+        extra["revised_run_id"] = validate_run_id(extra["revised_run_id"], "revised_run_id")
+
     blocked = load_eval(blocked_path, "blocked")
     revised = load_eval(revised_path, "revised")
     if blocked["currency"] != revised["currency"]:
@@ -226,14 +291,16 @@ def save(ledger, ledger_path, summary_path):
 
 def build_parser():
     p = argparse.ArgumentParser(description="Record cost avoidance from a blocked or revised PR.")
-    p.add_argument("--pr", required=True, help="Pull request number or identifier")
+    p.add_argument("--pr", required=True, help="Pull request number (positive integer)")
     p.add_argument("--resource", help="Resource name (manual entry)")
     p.add_argument("--baseline-monthly", type=float, help="Blocked monthly estimate in USD")
     p.add_argument("--revised-monthly", type=float, help="Revised monthly estimate in USD")
     p.add_argument("--blocked-eval", type=Path, help="pr-diff-eval.json of the blocked change")
     p.add_argument("--revised-eval", type=Path, help="pr-diff-eval.json of the revised change")
-    p.add_argument("--blocked-sha", help="Commit SHA of the blocked change")
-    p.add_argument("--revised-sha", help="Commit SHA of the revised change")
+    p.add_argument("--blocked-sha", help="Commit SHA of the blocked change (7-40 hex chars)")
+    p.add_argument("--revised-sha", help="Commit SHA of the revised change (7-40 hex chars)")
+    p.add_argument("--blocked-run-id", help="GitHub Actions run ID for the blocked eval")
+    p.add_argument("--revised-run-id", help="GitHub Actions run ID for the revised eval")
     p.add_argument("--approved-by", help="Who approved the avoidance claim")
     p.add_argument("--reason", required=True, help="Why the spend was avoided")
     p.add_argument("--date", help="Recorded date, YYYY-MM-DD (default: today)")
@@ -252,21 +319,33 @@ def main(argv=None):
                      "or --blocked-eval with --revised-eval")
     if manual and (args.baseline_monthly is None or args.revised_monthly is None):
         parser.error("--resource requires --baseline-monthly and --revised-monthly")
+    if manual and (args.blocked_run_id or args.revised_run_id):
+        parser.error("--blocked-run-id/--revised-run-id cannot be used in manual mode")
     if artifacts:
         missing = [f for f, v in (("--blocked-eval", args.blocked_eval), ("--revised-eval", args.revised_eval),
                                   ("--blocked-sha", args.blocked_sha), ("--revised-sha", args.revised_sha),
                                   ("--approved-by", args.approved_by)) if not v]
         if missing:
             parser.error("artifact mode requires " + ", ".join(missing))
+        if bool(args.blocked_run_id) != bool(args.revised_run_id):
+            parser.error("--blocked-run-id and --revised-run-id must be provided together")
     try:
         skipped = []
         if manual:
             entries = [make_entry(args.pr, args.resource, args.baseline_monthly,
                                   args.revised_monthly, args.reason, args.date, source="manual")]
         else:
+            extra = {
+                "blocked_sha": args.blocked_sha,
+                "revised_sha": args.revised_sha,
+                "approved_by": args.approved_by,
+            }
+            if args.blocked_run_id:
+                extra["blocked_run_id"] = args.blocked_run_id
+                extra["revised_run_id"] = args.revised_run_id
             entries, skipped = entries_from_evals(
-                args.pr, args.blocked_eval, args.revised_eval, args.reason, args.date,
-                blocked_sha=args.blocked_sha, revised_sha=args.revised_sha, approved_by=args.approved_by)
+                args.pr, args.blocked_eval, args.revised_eval, args.reason, args.date, **extra
+            )
         for project, resource, why in skipped:
             print(f"[skipped] {project}/{resource}: {why}")
         if not entries:
