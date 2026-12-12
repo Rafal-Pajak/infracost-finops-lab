@@ -21,8 +21,17 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Set up Python & Checkov for Unit Tests
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
       - name: Run Python FinOps Unit Tests
-        run: python3 scripts/run_tests.py -v
+        env:
+          REQUIRE_CHECKOV: "1"
+        run: |
+          python3 -m pip install --quiet "checkov==3.4.14"
+          python3 scripts/run_tests.py -v
 
       - name: Run Checkov (Security & FinOps Tagging)
         uses: bridgecrewio/checkov-action@v12
