@@ -165,6 +165,72 @@ resource "azurerm_key_vault" "untagged_kv" {
         self.assertNotEqual(res_bad.returncode, 0)
         self.assertIn("CKV2_FINOPS_002", res_bad.stdout)
 
+    def test_azure_network_resources_fail_without_mandatory_tags(self):
+        bad_hcl = '''
+resource "azurerm_virtual_network" "untagged_vnet" {
+  name                = "vnet-finops-untagged"
+  address_space       = ["10.99.0.0/16"]
+  location            = "westeurope"
+  resource_group_name = "rg-test"
+}
+
+resource "azurerm_private_endpoint" "untagged_pe" {
+  name                = "pe-finops-untagged"
+  location            = "westeurope"
+  resource_group_name = "rg-test"
+  subnet_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Network/virtualNetworks/vnet/subnets/snet"
+
+  private_service_connection {
+    name                           = "psc-untagged"
+    private_connection_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Storage/storageAccounts/sttest"
+    is_manual_connection           = false
+    subresource_names              = ["blob"]
+  }
+}
+'''
+        res_bad = self._run_checkov_on_hcl(bad_hcl, "CKV2_FINOPS_002")
+        self.assertNotEqual(res_bad.returncode, 0)
+        self.assertIn("CKV2_FINOPS_002", res_bad.stdout)
+        self.assertIn("azurerm_virtual_network.untagged_vnet", res_bad.stdout)
+        self.assertIn("azurerm_private_endpoint.untagged_pe", res_bad.stdout)
+
+    def test_azure_network_resources_pass_with_mandatory_tags(self):
+        good_hcl = '''
+resource "azurerm_virtual_network" "tagged_vnet" {
+  name                = "vnet-finops-tagged"
+  address_space       = ["10.99.0.0/16"]
+  location            = "westeurope"
+  resource_group_name = "rg-test"
+  tags = {
+    Environment = "prod"
+    Owner       = "finops-platform"
+    CostCenter  = "CC-1001"
+  }
+}
+
+resource "azurerm_private_endpoint" "tagged_pe" {
+  name                = "pe-finops-tagged"
+  location            = "westeurope"
+  resource_group_name = "rg-test"
+  subnet_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Network/virtualNetworks/vnet/subnets/snet"
+
+  private_service_connection {
+    name                           = "psc-tagged"
+    private_connection_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.Storage/storageAccounts/sttest"
+    is_manual_connection           = false
+    subresource_names              = ["blob"]
+  }
+
+  tags = {
+    Environment = "prod"
+    Owner       = "finops-platform"
+    CostCenter  = "CC-1001"
+  }
+}
+'''
+        res_good = self._run_checkov_on_hcl(good_hcl, "CKV2_FINOPS_002")
+        self.assertEqual(res_good.returncode, 0, msg=res_good.stdout + res_good.stderr)
+
     def test_gcp_compute_instance_fails_without_mandatory_labels(self):
         bad_hcl = '''
 resource "google_compute_instance" "unlabeled" {
