@@ -141,7 +141,7 @@ class TestRegressionEdgeCases(TmpCase):
 
     def test_missing_or_corrupt_eval_file_returns_exit_code_1(self):
         good = self.write_json("g.json", ev())
-        prov = ("--blocked-sha", "a", "--revised-sha", "b", "--approved-by", "me", "--reason", "t")
+        prov = ("--blocked-sha", "1a2b3c4", "--revised-sha", "5d6e7f8", "--approved-by", "me", "--reason", "t")
         missing = self.dir / "does-not-exist.json"
         self.assertEqual(self.run_main("--pr", "9", "--blocked-eval", str(missing),
                                        "--revised-eval", str(good), *prov), 1)
@@ -161,7 +161,7 @@ class TestRegressionEdgeCases(TmpCase):
 class TestEvalMode(TmpCase):
     def entries(self, blocked, revised):
         return rca.entries_from_evals(9, self.write_json("b.json", blocked), self.write_json("r.json", revised),
-                                      "gate", "2026-12-01", blocked_sha="aaa", revised_sha="bbb",
+                                      "gate", "2026-12-01", blocked_sha="1a2b3c4", revised_sha="5d6e7f8",
                                       approved_by="alice")
 
     def test_reduction_recorded_with_provenance(self):
@@ -171,7 +171,7 @@ class TestEvalMode(TmpCase):
         self.assertEqual((e["project"], e["resource"], e["source"]), ("proj", "vm", "pr_diff_eval"))
         self.assertEqual((e["baseline_monthly"], e["revised_monthly"], e["avoided_monthly"]), (110, 50, 60))
         self.assertEqual((e["pre_change_monthly"], e["below_baseline_excluded"]), (10, 0.0))
-        self.assertEqual((e["blocked_sha"], e["revised_sha"], e["approved_by"]), ("aaa", "bbb", "alice"))
+        self.assertEqual((e["blocked_sha"], e["revised_sha"], e["approved_by"]), ("1a2b3c4", "5d6e7f8", "alice"))
 
     def test_missing_in_revised_reverts_to_baseline(self):
         entries, skipped = self.entries(ev(rc("vm", 10, 110)), ev())
@@ -255,7 +255,7 @@ class TestEvalCli(TmpCase):
         blocked = self.write_json("b.json", ev(rc("vm", 10, 110), rc("odd", 0, 0, "incomplete")))
         revised = self.write_json("r.json", ev(rc("vm", 10, 50)))
         flags = {"--pr": "8", "--blocked-eval": str(blocked), "--revised-eval": str(revised),
-                 "--blocked-sha": "aaa", "--revised-sha": "bbb", "--approved-by": "alice",
+                 "--blocked-sha": "1a2b3c4", "--revised-sha": "5d6e7f8", "--approved-by": "alice",
                  "--reason": "gate", "--date": "2026-12-09"}
         flags.update(over)
         return [x for kv in flags.items() for x in kv if x is not None]
@@ -295,11 +295,76 @@ class TestEvalCli(TmpCase):
 
     def test_illustrative_excluded_from_summary_total(self):
         ledger = {"version": 1, "entries": [
-            rca.make_entry("s", "seed", 100, 0, "x", "2026-12-07", illustrative=True),
+            rca.make_entry("lab-seed-test", "seed", 100, 0, "x", "2026-12-07", illustrative=True),
             rca.make_entry("1", "real", 100, 60, "x", "2026-12-07")]}
         md = rca.render_summary(ledger)
         self.assertIn("**Total avoided: `$40.00/mo`", md)
         self.assertIn("`$100.00/mo` across 1", md)
+
+
+class TestProvenanceValidation(TmpCase):
+    def base_eval_args(self, **over):
+        blocked = self.write_json("b.json", ev(rc("vm", 10, 110)))
+        revised = self.write_json("r.json", ev(rc("vm", 10, 50)))
+        flags = {
+            "--pr": "42",
+            "--blocked-eval": str(blocked),
+            "--revised-eval": str(revised),
+            "--blocked-sha": "1a2b3c4d",
+            "--revised-sha": "9f8e7d6c",
+            "--blocked-run-id": "123456789",
+            "--revised-run-id": "123456999",
+            "--approved-by": "alice",
+            "--reason": "OPA guardrail",
+            "--date": "2026-12-12",
+        }
+        flags.update(over)
+        return [x for kv in flags.items() for x in kv if x is not None]
+
+    def test_valid_provenance_normalizes_sha_and_records_run_ids(self):
+        rc_code = self.run_main(*self.base_eval_args(
+            **{"--blocked-sha": "1A2B3C4D", "--revised-sha": "9F8E7D6C5B4A321098765432109876543210ABCD"}
+        ))
+        self.assertEqual(rc_code, 0)
+        entry = json.loads(self.ledger.read_text(encoding="utf-8"))["entries"][0]
+        self.assertEqual(entry["blocked_sha"], "1a2b3c4d")
+        self.assertEqual(entry["revised_sha"], "9f8e7d6c5b4a321098765432109876543210abcd")
+        self.assertEqual(entry["blocked_run_id"], "123456789")
+        self.assertEqual(entry["revised_run_id"], "123456999")
+
+    def test_rejects_invalid_pr_numbers(self):
+        for bad_pr in ("0", "-5", "042", "abc", "42;rm", ""):
+            with self.subTest(pr=bad_pr):
+                rc_code = self.run_main(
+                    "--pr", bad_pr, "--resource", "r",
+                    "--baseline-monthly", "100", "--revised-monthly", "50", "--reason", "x"
+                )
+                self.assertEqual(rc_code, 1)
+        self.assertFalse(self.ledger.exists())
+
+    def test_rejects_invalid_shas(self):
+        for bad_sha in ("123456", "g123456", "1" * 41, "1a2b3c4;id", "../etc"):
+            with self.subTest(sha=bad_sha):
+                self.assertEqual(self.run_main(*self.base_eval_args(**{"--blocked-sha": bad_sha})), 1)
+                self.assertEqual(self.run_main(*self.base_eval_args(**{"--revised-sha": bad_sha})), 1)
+        self.assertFalse(self.ledger.exists())
+
+    def test_rejects_invalid_or_unpaired_run_ids(self):
+        for bad_id in ("0", "-1", "0123", "run-12", "123;echo"):
+            with self.subTest(run_id=bad_id):
+                self.assertEqual(self.run_main(*self.base_eval_args(**{"--blocked-run-id": bad_id})), 1)
+                self.assertEqual(self.run_main(*self.base_eval_args(**{"--revised-run-id": bad_id})), 1)
+        with self.assertRaises(SystemExit):
+            self.run_main(*self.base_eval_args(**{"--revised-run-id": None}))
+        self.assertFalse(self.ledger.exists())
+
+    def test_rejects_invalid_date(self):
+        rc_code = self.run_main(
+            "--pr", "42", "--resource", "r",
+            "--baseline-monthly", "100", "--revised-monthly", "50",
+            "--reason", "x", "--date", "2026-13-45"
+        )
+        self.assertEqual(rc_code, 1)
 
 
 if __name__ == "__main__":

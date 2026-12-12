@@ -133,6 +133,10 @@ jobs:
             echo "::error::Both blocked-run-id and revised-run-id are required in artifact mode."
             exit 1
           fi
+          if ! [[ "${BLOCKED_RUN_ID}" =~ ^[1-9][0-9]*$ ]] || ! [[ "${REVISED_RUN_ID}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::blocked-run-id and revised-run-id must be positive integers."
+            exit 1
+          fi
           mkdir -p "${RUNNER_TEMP}/eval-blocked" "${RUNNER_TEMP}/eval-revised"
           gh run download "${BLOCKED_RUN_ID}" --repo "${REPO}" -n pr-diff-eval -D "${RUNNER_TEMP}/eval-blocked"
           gh run download "${REVISED_RUN_ID}" --repo "${REPO}" -n pr-diff-eval -D "${RUNNER_TEMP}/eval-revised"
@@ -160,6 +164,8 @@ jobs:
               --revised-eval "${RUNNER_TEMP}/eval-revised/pr-diff-eval.json" \
               --blocked-sha "${BLOCKED_SHA}" \
               --revised-sha "${REVISED_SHA}" \
+              --blocked-run-id "${BLOCKED_RUN_ID}" \
+              --revised-run-id "${REVISED_RUN_ID}" \
               --approved-by "${APPROVER}" \
               --reason "${REASON}"
           else
