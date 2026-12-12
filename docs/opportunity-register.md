@@ -9,6 +9,8 @@ This register tracks identified cloud cost optimisation opportunities, estimated
 - **Approved & In-Progress:** `$540.00 / mo`
 - **Realised to Date:** `$430.00 / mo`
 
+> **Ledger Reconciliation Note:** The figures above represent the illustrative advisory baseline for this template register. Verified, merged Pull Requests with `Infracost` diff provenance are recorded separately in [`cost-avoidance-ledger.json`](cost-avoidance-ledger.json) and [`cost-avoidance-summary.md`](cost-avoidance-summary.md) via `scripts/evaluate_pr_diff.py` and `scripts/record_cost_avoidance.py`.
+
 ---
 
 ## Active & Historical Opportunities
@@ -31,7 +33,7 @@ Rightsizing entries phrased as "Rightsize ... from `<old>` to `<new>`" can be tu
     python3 scripts/generate_remediation_pr.py --opportunity-id OPT-001 --output-patch opt-001.patch
     python3 scripts/generate_remediation_pr.py --opportunity-id OPT-001 --apply
 
-Entries without a deterministic rule (for example OPT-005, a commercial commitment) exit with `not automatable`. OPT-001 is already **Realised** in `azure/main.tf`, so it reports "Nothing to change". The manual [Remediation PR Generator workflow](../.github/workflows/remediation-pr.yml) publishes the dry-run diff to the job summary. See [CONTRIBUTING.md](../CONTRIBUTING.md#2-running-test-suites-locally) for the tests.
+Entries without a deterministic rule (for example OPT-005, a commercial commitment) exit with `not automatable`. OPT-001 is already **Realised** in `azure/main.tf`, so it reports "Nothing to change". Once a generated remediation PR is evaluated by `Infracost` (`scripts/evaluate_pr_diff.py`) and merged, its verified cost delta is appended to [`cost-avoidance-ledger.json`](cost-avoidance-ledger.json) using `scripts/record_cost_avoidance.py`. The manual [Remediation PR Generator workflow](../.github/workflows/remediation-pr.yml) publishes the dry-run diff to the job summary. See [CONTRIBUTING.md](../CONTRIBUTING.md#2-running-test-suites-locally) for the tests.
 
 ---
 
