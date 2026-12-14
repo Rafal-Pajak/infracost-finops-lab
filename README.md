@@ -4,6 +4,43 @@ Reference repository demonstrating **FinOps Engineering and Cloud Governance** a
 
 The repository combines implemented deterministic controls, working demonstrations on sample datasets, and a structured engineering roadmap. Presence of a module in this repository does not imply live production billing ingestion or full regulatory certification.
 
+## End-to-End Flow
+
+```mermaid
+flowchart LR
+    PR["Terraform PR<br/>aws/ · azure/ · gcp/"] --> GATE
+
+    subgraph GATE["Shift-Left Gate — finops-gate.yml"]
+        direction TB
+        IC["Infracost breakdown<br/>baseline vs. proposed"]
+        CK["Checkov<br/>DORA/NIS2 + FinOps tags"]
+        OPA["OPA Rego<br/>finops · ai_k8s · pr_diff"]
+        IC --> OPA
+    end
+
+    GATE --> COMMENT["Sticky PR comment<br/>ALLOW / WARN / DENY"]
+    GATE -->|deny| BLOCK["Merge blocked"]
+    COMMENT --> LEDGER["Cost Avoidance Ledger<br/>docs/cost-avoidance-ledger.json"]
+    LEDGER --> SHOWBACK["FOCUS 1.0 Showback<br/>shared pools · MoM anomalies"]
+    SHOWBACK --> UNIT["AI & K8s Unit Economics"]
+    SHOWBACK --> MCP["Read-only MCP server<br/>tools/finops_mcp_server.py"]
+    LEDGER --> MCP
+```
+
+Every arrow is backed by a deterministic, unit-tested component: `policies/` (78 Rego tests), `scripts/` (182 `unittest` tests) and `finops_core/` (10 `unittest` tests). The MCP server is a local authoring aid and is never imported by CI.
+
+## Design Decisions & Trade-offs (ADR-lite)
+
+| Decision | Why | Trade-off accepted |
+| :--- | :--- | :--- |
+| **`finops_core` uses the standard library only** | Exact integer-cent arithmetic and schema validation must be reproducible in any CI image, with no dependency drift or supply-chain surface | No `pydantic`/`pandas` ergonomics; adapters are written by hand |
+| **MCP server is read-only** | An authoring assistant must never mutate policies, ledgers or Terraform state | No write tools; humans still apply every change |
+| **Two-level PR delta thresholds ($30/$15 per resource, $50/$20 per project)** | A single expensive resource and a broad slow drift are different risks and need different escalation | Two threshold pairs to tune; `finops-approved-delta` label required for justified growth |
+| **CI gates are deterministic and LLM-free** | DORA/NIS2 evidence must be reproducible and auditable | AI assistance stays in local `.claude/` authoring only |
+| **Cost Avoidance and Realised Savings are tracked separately** | Prevented spend is not billed-spend reduction and must not be summed | Two ledgers and two reporting paths |
+
+Full context and consequences per decision: [docs/design-decisions.md](docs/design-decisions.md).
+
 ## Baseline & Evidence-Based Interpretation
 
 * **Audited Baseline Commit:** `b0f9befd02e8ae9c60d4709c9ffac217ed21be8f`
@@ -78,7 +115,7 @@ What does the business get out of this, and why continuous FinOps instead of a o
 | **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **39/39 unit tests PASS** (incl. negative credits & normalization) |
 | **AI & K8s Unit Economics** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/ai-k8s-unit-economics -v` | **39/39 unit tests PASS** (incl. zero-denominator & credit edge cases) |
 | **Scripts & Tooling (Avoidance, Remediation & MCP)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | **182/182 unit tests PASS** (incl. VM/disk SKU remediation, schema fallback, path confinement & AST/block safety, checkov PATH fallback, Markdown link lint) |
-| **Docs & Link Lint** | Python `unittest` (stdlib) | `python3 scripts/check_markdown_links.py` | **0 broken links / anchors** across 20 Markdown files; runs in `finops-gate.yml` and pre-commit |
+| **Docs & Link Lint** | Python `unittest` (stdlib) | `python3 scripts/check_markdown_links.py` | **0 broken links / anchors** across 21 Markdown files; runs in `finops-gate.yml` and pre-commit |
 
 ## Controlled Roadmap (Phase P0)
 

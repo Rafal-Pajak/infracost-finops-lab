@@ -17,6 +17,7 @@ Start here if you are a C-Level sponsor, VP Engineering, Finance/FP&A lead, or P
 | Document | What it covers |
 | :--- | :--- |
 | [Architecture Overview](architecture.md) | Shift-left FinOps and DevSecOps architecture, repository layout, policy and CI design. |
+| [Design Decisions & Trade-offs (ADR-lite)](design-decisions.md) | Why `finops_core` has zero dependencies, why the MCP server is read-only, why PR deltas use two threshold levels, and other accepted trade-offs. |
 | [Baseline Revision Audit (P0.1)](audit-p0-1.md) | Historical snapshot of commit `b0f9befd`: environment, tool versions, executed commands and raw verification output. |
 | [Client Onboarding Playbook](client-onboarding-playbook.md) | 30-day plan to bring a new client under continuous FinOps governance. |
 | [FOCUS Showback Example](../examples/azure-multisite-finops/README.md) | Run-time FOCUS 1.0 showback, shared-pool allocation and anomaly detection. |

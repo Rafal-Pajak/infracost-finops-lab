@@ -86,6 +86,40 @@ flowchart LR
     CK2 -->|fail| FAIL
 ```
 
+### 3.1 End-to-End Flow: PR Gate to Showback and Authoring
+
+The component diagram above stops at the merge decision. The full path continues into the run-time cost layer and the local authoring surface:
+
+```mermaid
+flowchart LR
+    PR["Terraform PR<br/>aws/ · azure/ · gcp/"] --> IC["Infracost breakdown<br/>baseline vs. proposed"]
+    PR --> CK["Checkov<br/>DORA/NIS2 + FinOps tags"]
+    IC --> EVAL["scripts/evaluate_pr_diff.py<br/>currency · completeness · deltas"]
+    EVAL --> OPA["OPA Rego<br/>pr_diff_guardrails.rego"]
+    CK --> GATE{"Gate verdict"}
+    OPA --> GATE
+    GATE -->|ALLOW| COMMENT["Sticky PR comment<br/>scripts/render_pr_comment.py"]
+    GATE -->|WARN| COMMENT
+    GATE -->|DENY| BLOCK["Merge blocked<br/>finops-approved-delta required"]
+    COMMENT --> LEDGER["Cost Avoidance Ledger<br/>docs/cost-avoidance-ledger.json"]
+    LEDGER --> SHOWBACK["FOCUS 1.0 Showback<br/>focus-showback.yml"]
+    SHOWBACK --> UNIT["AI & K8s Unit Economics<br/>unit-economics.yml"]
+    LEDGER --> MCP["Read-only MCP server<br/>tools/finops_mcp_server.py"]
+    SHOWBACK --> MCP
+    MCP -.->|local authoring only| DEV[Developer]
+```
+
+| Stage | Workflow / entry point | Deterministic evidence |
+|---|---|---|
+| Cost estimate and delta | `finops-gate.yml` → `scripts/evaluate_pr_diff.py` | 20 `unittest` tests |
+| Policy verdict | `policies/pr_diff_guardrails.rego` | 78 Rego tests in `policies/` |
+| PR feedback | `scripts/render_pr_comment.py` | 26 `unittest` tests |
+| Avoidance recording | `cost-avoidance.yml` → `scripts/record_cost_avoidance.py` | 43 `unittest` tests |
+| Showback and unit economics | `focus-showback.yml`, `unit-economics.yml` | 39 + 39 `unittest` tests |
+| Local authoring | `tools/finops_mcp_server.py` via `.vscode/mcp.json` | 21 + 5 `unittest` tests |
+
+The rationale behind each stage is recorded in [Design Decisions & Trade-offs (ADR-lite)](design-decisions.md).
+
 ## 4. Enforcement Pipeline
 
 The same three gates run in two places. The local hooks give fast feedback, and the CI workflow is the authoritative check.
