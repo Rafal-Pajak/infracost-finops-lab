@@ -277,6 +277,40 @@ resource "azurerm_network_interface" "tagged_nic" {
         res_good = self._run_checkov_on_hcl(good_hcl, "CKV2_FINOPS_002")
         self.assertEqual(res_good.returncode, 0, msg=res_good.stdout + res_good.stderr)
 
+    def test_azure_network_security_group_requires_all_mandatory_tags(self):
+        partial_hcl = '''
+resource "azurerm_network_security_group" "partial_nsg" {
+  name                = "nsg-finops-partial"
+  location            = "westeurope"
+  resource_group_name = "rg-test"
+
+  tags = {
+    Environment = "prod"
+    Owner       = "finops-platform"
+  }
+}
+'''
+        res_bad = self._run_checkov_on_hcl(partial_hcl, "CKV2_FINOPS_002")
+        self.assertNotEqual(res_bad.returncode, 0)
+        self.assertIn("CKV2_FINOPS_002", res_bad.stdout)
+        self.assertIn("azurerm_network_security_group.partial_nsg", res_bad.stdout)
+
+        good_hcl = '''
+resource "azurerm_network_security_group" "tagged_nsg" {
+  name                = "nsg-finops-tagged"
+  location            = "westeurope"
+  resource_group_name = "rg-test"
+
+  tags = {
+    Environment = "prod"
+    Owner       = "finops-platform"
+    CostCenter  = "CC-1001"
+  }
+}
+'''
+        res_good = self._run_checkov_on_hcl(good_hcl, "CKV2_FINOPS_002")
+        self.assertEqual(res_good.returncode, 0, msg=res_good.stdout + res_good.stderr)
+
     def test_gcp_compute_instance_fails_without_mandatory_labels(self):
         bad_hcl = '''
 resource "google_compute_instance" "unlabeled" {
