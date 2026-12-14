@@ -5,22 +5,27 @@ Pull Request-as-a-Service: reads `docs/opportunity-register.md`, finds an automa
 opportunity and produces the minimal `.tf` change. A human still reviews and merges the PR.
 Standard library only; no LLM and no network access.
 
-Supported remediation: VM rightsizing. An opportunity description containing
-"from `<old_size>` to `<new_size>`" and the word "Rightsize" rewrites the `size` attribute of
-matching `azurerm_linux_virtual_machine` / `azurerm_windows_virtual_machine` resources.
+Supported remediations:
+  1. VM rightsizing: description containing "Rightsize" and "from `<old_size>` to `<new_size>`"
+     rewrites top-level `size` inside `azurerm_linux_virtual_machine` / `azurerm_windows_virtual_machine`.
+  2. Managed disk SKU rightsizing: description containing "Rightsize", "managed disk" (or "disk sku"),
+     and "from `<old_sku>` to `<new_sku>`" rewrites top-level `storage_account_type` inside
+     `azurerm_managed_disk` (validated against known Azure Managed Disk SKUs).
+
 Other opportunities (commitments, lifecycle policies, ...) are reported as not automatable.
 
 Safety guarantees:
-  * Only `size = "<old_size>"` lines inside VM resource blocks are rewritten.
+  * Only the target top-level attribute (`size` or `storage_account_type`) inside matching
+    resource blocks is rewritten.
   * Tags (`tags`, `local.common_tags` with Environment / Owner / CostCenter) and every other
     attribute, including DORA/NIS2 controls such as `purge_protection_enabled` and
-    `allow_extension_operations`, are verified byte-identical outside the `size` lines. The
-    script refuses to write if that check fails.
+    `allow_extension_operations`, are verified byte-identical outside the target attribute lines.
+    The script refuses to write if that check fails.
   * Idempotent: once applied, re-running finds nothing to change and exits 0.
 
 Usage:
     python3 scripts/generate_remediation_pr.py --opportunity-id OPT-001 --dry-run
-    python3 scripts/generate_remediation_pr.py --opportunity-id OPT-001 --apply
+    python3 scripts/generate_remediation_pr.py --opportunity-id OPT-006 --apply
     python3 scripts/generate_remediation_pr.py --opportunity-id OPT-001 --output-patch fix.patch
 
 Exit codes: 0 success (including "nothing to change"), 1 not automatable or unsafe, 2 bad input.
@@ -37,11 +42,23 @@ DEFAULT_REGISTER = ROOT / "docs" / "opportunity-register.md"
 DEFAULT_TF_DIR = ROOT / "azure"
 
 VM_RESOURCE_TYPES = ("azurerm_linux_virtual_machine", "azurerm_windows_virtual_machine")
+DISK_RESOURCE_TYPES = ("azurerm_managed_disk",)
+ALLOWED_DISK_SKUS = frozenset({
+    "Premium_LRS",
+    "Premium_ZRS",
+    "StandardSSD_LRS",
+    "StandardSSD_ZRS",
+    "Standard_LRS",
+})
 MANDATORY_TAG_KEYS = ("Environment", "Owner", "CostCenter")
 
 _ROW_ID = re.compile(r"^\*{0,2}(OPT-\d+)\*{0,2}$")
 _RESIZE = re.compile(r"from\s+`([^`]+)`\s+to\s+`([^`]+)`", re.IGNORECASE)
-_SIZE_LINE = re.compile(r'^(\s*size\s*=\s*)"([^"]*)"(\s*(?:#.*)?)$')
+_ATTR_PATTERNS = {
+    "size": re.compile(r'^(\s*size\s*=\s*)"([^"]*)"(\s*(?:#.*)?)$'),
+    "storage_account_type": re.compile(r'^(\s*storage_account_type\s*=\s*)"([^"]*)"(\s*(?:#.*)?)$'),
+}
+_SIZE_LINE = _ATTR_PATTERNS["size"]
 _RESOURCE_START = re.compile(r'^\s*resource\s+"([^"]+)"\s+"([^"]+)"\s*\{')
 
 
@@ -56,6 +73,25 @@ class Opportunity:
     description: str
     monthly_savings: str
     status: str
+
+
+@dataclass(frozen=True)
+class RemediationAction:
+    kind: str  # "vm_size" | "disk_sku"
+    old_value: str
+    new_value: str
+
+    @property
+    def resource_types(self):
+        return VM_RESOURCE_TYPES if self.kind == "vm_size" else DISK_RESOURCE_TYPES
+
+    @property
+    def attribute_name(self):
+        return "size" if self.kind == "vm_size" else "storage_account_type"
+
+    @property
+    def label(self):
+        return "rightsize" if self.kind == "vm_size" else "rightsize disk SKU"
 
 
 def _cells(line):
@@ -91,56 +127,82 @@ def find_opportunity(opportunities, opportunity_id):
     raise RemediationError(f"Opportunity {opportunity_id} not found in register (known: {known})")
 
 
-def extract_resize(opp):
-    """Return (old_size, new_size) for an automatable rightsizing opportunity."""
-    if "rightsize" not in opp.description.lower():
+def extract_remediation(opp):
+    """Return RemediationAction for an automatable rightsizing opportunity."""
+    desc_lower = opp.description.lower()
+    if "rightsize" not in desc_lower:
         raise RemediationError(f"{opp.id} is not automatable: no deterministic rightsizing rule")
     match = _RESIZE.search(opp.description)
     if not match:
-        raise RemediationError(f"{opp.id} is not automatable: no 'from `X` to `Y`' sizes found")
+        raise RemediationError(f"{opp.id} is not automatable: no 'from `X` to `Y`' values found")
     old, new = match.group(1), match.group(2)
     if old == new:
-        raise RemediationError(f"{opp.id}: old and new size are identical ({old})")
-    return old, new
+        raise RemediationError(f"{opp.id}: old and new value are identical ({old})")
+    if "managed disk" in desc_lower or "disk sku" in desc_lower:
+        if old not in ALLOWED_DISK_SKUS or new not in ALLOWED_DISK_SKUS:
+            raise RemediationError(
+                f"{opp.id}: unsupported managed disk SKU transition (`{old}` -> `{new}`)"
+            )
+        return RemediationAction(kind="disk_sku", old_value=old, new_value=new)
+    return RemediationAction(kind="vm_size", old_value=old, new_value=new)
 
 
-def rewrite_vm_size(text, old_size, new_size):
-    """Return (new_text, changed_line_count). Only VM resource `size` lines are touched."""
+def extract_resize(opp):
+    """Return (old_size, new_size) for an automatable VM rightsizing opportunity."""
+    action = extract_remediation(opp)
+    if action.kind != "vm_size":
+        raise RemediationError(f"{opp.id} is not a VM rightsizing opportunity")
+    return action.old_value, action.new_value
+
+
+def rewrite_resource_attribute(text, resource_types, attribute_name, old_value, new_value):
+    """Return (new_text, changed_line_count). Only top-level target attribute lines are touched."""
+    attr_pattern = _ATTR_PATTERNS[attribute_name]
     out = []
     changed = 0
-    in_vm = False
+    in_target = False
     depth = 0
     for line in text.splitlines(keepends=True):
         body = line.rstrip("\r\n")
         eol = line[len(body):]
-        if not in_vm:
+        if not in_target:
             start = _RESOURCE_START.match(body)
-            if start and start.group(1) in VM_RESOURCE_TYPES:
-                in_vm = True
+            if start and start.group(1) in resource_types:
+                in_target = True
                 depth = 0
-        if in_vm:
+        if in_target:
             # Only attributes at the resource's top level (depth 1), not nested blocks.
             if depth == 1:
-                m = _SIZE_LINE.match(body)
-                if m and m.group(2) == old_size:
-                    body = f'{m.group(1)}"{new_size}"{m.group(3)}'
+                m = attr_pattern.match(body)
+                if m and m.group(2) == old_value:
+                    body = f'{m.group(1)}"{new_value}"{m.group(3)}'
                     changed += 1
             code = body.split("#", 1)[0]
             depth += code.count("{") - code.count("}")
             if depth <= 0:
-                in_vm = False
+                in_target = False
         out.append(body + eol)
     return "".join(out), changed
 
 
+def rewrite_vm_size(text, old_size, new_size):
+    """Return (new_text, changed_line_count). Only VM resource `size` lines are touched."""
+    return rewrite_resource_attribute(text, VM_RESOURCE_TYPES, "size", old_size, new_size)
+
+
+def _strip_attr_lines(text, attribute_name="size"):
+    pattern = _ATTR_PATTERNS[attribute_name]
+    return [ln for ln in text.splitlines() if not pattern.match(ln)]
+
+
 def _strip_size_lines(text):
-    return [ln for ln in text.splitlines() if not _SIZE_LINE.match(ln)]
+    return _strip_attr_lines(text, "size")
 
 
-def assert_governance_preserved(old_text, new_text):
-    """Fail unless the only differences are `size` lines and tags/compliance lines are intact."""
-    if _strip_size_lines(old_text) != _strip_size_lines(new_text):
-        raise RemediationError("Unsafe change: lines other than `size` would be modified")
+def assert_governance_preserved(old_text, new_text, attribute_name="size"):
+    """Fail unless only the target attribute changed and tags/compliance lines are intact."""
+    if _strip_attr_lines(old_text, attribute_name) != _strip_attr_lines(new_text, attribute_name):
+        raise RemediationError(f"Unsafe change: lines other than `{attribute_name}` would be modified")
     for key in MANDATORY_TAG_KEYS:
         pattern = re.compile(rf"^\s*{key}\s*=", re.MULTILINE)
         if len(pattern.findall(old_text)) != len(pattern.findall(new_text)):
@@ -149,16 +211,27 @@ def assert_governance_preserved(old_text, new_text):
         raise RemediationError("Unsafe change: tag references would be altered")
 
 
-def plan_changes(tf_dir, old_size, new_size):
-    """Return {path: (old_text, new_text)} for every .tf file that needs changing."""
+def plan_action_changes(tf_dir, action):
+    """Return {path: (old_text, new_text)} for every .tf file matching the remediation action."""
     changes = {}
     for path in sorted(Path(tf_dir).glob("*.tf")):
         old_text = path.read_text(encoding="utf-8")
-        new_text, count = rewrite_vm_size(old_text, old_size, new_size)
+        new_text, count = rewrite_resource_attribute(
+            old_text,
+            action.resource_types,
+            action.attribute_name,
+            action.old_value,
+            action.new_value,
+        )
         if count:
-            assert_governance_preserved(old_text, new_text)
+            assert_governance_preserved(old_text, new_text, action.attribute_name)
             changes[path] = (old_text, new_text)
     return changes
+
+
+def plan_changes(tf_dir, old_size, new_size):
+    """Return {path: (old_text, new_text)} for every .tf file that needs VM size changing."""
+    return plan_action_changes(tf_dir, RemediationAction("vm_size", old_size, new_size))
 
 
 def unified_diff(changes, base):
@@ -204,15 +277,15 @@ def main(argv=None):
 
     try:
         opp = find_opportunity(parse_register(args.register.read_text(encoding="utf-8")), args.opportunity_id)
-        old_size, new_size = extract_resize(opp)
-        changes = plan_changes(args.tf_dir, old_size, new_size)
+        action = extract_remediation(opp)
+        changes = plan_action_changes(args.tf_dir, action)
     except RemediationError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
-    print(f"{opp.id} ({opp.scope}): rightsize {old_size} -> {new_size}, est. {opp.monthly_savings}/mo")
+    print(f"{opp.id} ({opp.scope}): {action.label} {action.old_value} -> {action.new_value}, est. {opp.monthly_savings}/mo")
     if not changes:
-        print("Nothing to change: no VM uses the old size (already remediated).")
+        print("Nothing to change: no matching resource uses the old value (already remediated).")
         if args.output_patch:
             args.output_patch.write_text("", encoding="utf-8")
         return 0
