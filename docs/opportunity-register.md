@@ -34,7 +34,7 @@ Rightsizing entries phrased as "Rightsize ... from `<old>` to `<new>`" (VM `size
     python3 scripts/generate_remediation_pr.py --opportunity-id OPT-001 --output-patch opt-001.patch
     python3 scripts/generate_remediation_pr.py --opportunity-id OPT-001 --apply
 
-Entries without a deterministic rule (for example OPT-005, a commercial commitment) exit with `not automatable`. OPT-001 is already **Realised** in `azure/main.tf`, so it reports "Nothing to change". Once a generated remediation PR is evaluated by `Infracost` (`scripts/evaluate_pr_diff.py`) and merged, its verified cost delta is appended to [`cost-avoidance-ledger.json`](cost-avoidance-ledger.json) using `scripts/record_cost_avoidance.py`. The manual [Remediation PR Generator workflow](../.github/workflows/remediation-pr.yml) publishes the dry-run diff to the job summary. See [CONTRIBUTING.md](../CONTRIBUTING.md#2-running-test-suites-locally) for the tests.
+Entries without a deterministic rule (for example OPT-005, a commercial commitment) exit with `not automatable`. OPT-001 is already **Realised** in `azure/main.tf`, so it reports "Nothing to change". Once a generated remediation PR is evaluated by `Infracost` (`scripts/evaluate_pr_diff.py`) and merged, its verified cost delta is appended to [`cost-avoidance-ledger.json`](cost-avoidance-ledger.json) using `scripts/record_cost_avoidance.py`. The manual [Remediation PR Generator workflow](../.github/workflows/remediation-pr.yml) publishes the dry-run diff to the job summary. See [CONTRIBUTING.md](../CONTRIBUTING.md#3-running-test-suites-locally) for the tests.
 
 ---
 

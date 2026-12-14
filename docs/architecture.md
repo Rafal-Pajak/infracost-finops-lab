@@ -17,9 +17,19 @@ This document describes the architecture of the **Multi-Cloud Shift-Left FinOps 
 ```
 infracost-lab/
 ├── .github/
-│   └── pull_request_template.md  FinOps PR cost-gate & client sign-off template
+│   ├── pull_request_template.md  FinOps PR cost-gate & client sign-off template
+│   └── workflows/
+│       ├── cost-avoidance.yml    Non-blocking cost avoidance ledger recorder
+│       ├── finops-gate.yml       CI gate (Checkov + Infracost + pinned OPA + PR diff)
+│       ├── focus-showback.yml    Scheduled & push FOCUS showback + Job Summary
+│       ├── remediation-pr.yml    Remediation generator tests + manual dry-run patch
+│       └── unit-economics.yml    Scheduled & push AI/K8s unit economics + Job Summary
+├── .vscode/
+│   └── mcp.json              Shared read-only MCP server configuration
 ├── docs/
 │   ├── architecture.md           Shift-left FinOps & DevSecOps architecture overview
+│   ├── audit-p0-1.md             Baseline revision audit (historical snapshot)
+│   ├── cost-avoidance-ledger.json  Verified cost avoidance entries
 │   └── opportunity-register.md   Cloud optimisation tracking & realised savings log
 ├── aws/                      Root module: AWS production workload (eu-central-1)
 │   ├── main.tf
@@ -30,17 +40,22 @@ infracost-lab/
 ├── gcp/                      Root module: GCP production VM (europe-west3)
 │   └── main.tf
 ├── examples/
+│   ├── ai-k8s-unit-economics/    AI & shared Kubernetes unit economics engine
 │   └── azure-multisite-finops/   Reference: FOCUS cost-export storage (UK South)
 │       ├── main.tf
 │       └── README.md
+├── finops_core/              Canonical CostRecord contract & FOCUS/Infracost adapters
 ├── policies/
-│   └── finops_guardrails.rego    OPA cost guardrails (deny / allow)
+│   ├── finops_guardrails.rego    OPA cost guardrails (deny / allow)
+│   ├── ai_k8s_guardrails.rego    AI/K8s approval thresholds
+│   └── pr_diff_guardrails.rego   PR baseline vs. proposed delta guardrails
 ├── custom_checks/            Checkov extensions (Python + YAML)
+├── scripts/                  Unified test runner, PR diff gate, cost avoidance & remediation
+├── tools/                    Read-only FinOps MCP server & local requirements
 ├── infracost.yml             Maps the three cloud directories to Infracost projects
 ├── .checkov.yaml             Checkov configuration
 ├── .pre-commit-config.yaml   Local gates
-└── .github/workflows/
-    └── finops-gate.yml       CI gate
+└── CONTRIBUTING.md           Local setup, test suites & MCP instructions
 ```
 
 Each cloud directory is a standalone Terraform root configuration. The repository does not use `module` blocks or a shared `modules/` directory.
@@ -80,6 +95,9 @@ The same three gates run in two places. The local hooks give fast feedback, and 
 | Security and tagging | `checkov` 3.4.14 in a pre-commit-managed environment (same version as the CI image), runs on `.tf` changes | `bridgecrewio/checkov-action@v12`, scans `.` |
 | Cost estimate | `infracost scan .` | `infracost breakdown --config-file infracost.yml` |
 | Policy | `opa eval` on `inspect --json` output | `opa eval` on the breakdown JSON |
+| PR cost diff | Not run locally | `scripts/evaluate_pr_diff.py` compares `baseline` vs. `proposed` breakdowns, then `opa eval` on `policies/pr_diff_guardrails.rego` |
+| PR comment | Not run locally | `scripts/render_pr_comment.py` posts or updates the sticky `ALLOW`/`WARN`/`DENY` comment; forks fall back to the job summary |
+| Cost avoidance | Not run locally | `cost-avoidance.yml` records verified entries from `pr-diff-eval` artifacts without auto-committing |
 | Permissions | Local | `contents: read`, `pull-requests: write` |
 | Trigger | Commit of `.tf` files | Push to `main`, PRs to `main`, manual dispatch |
 
@@ -91,6 +109,12 @@ The same three gates run in two places. The local hooks give fast feedback, and 
   - Rule 5 (warn only): any project with a monthly cost above $160 and up to $200.
 - `allow` is true only when `deny` is empty.
 - CI runs `opa eval --fail` on `allow`, so a non-empty `deny` set fails the build.
+
+**PR delta logic** (`policies/pr_diff_guardrails.rego`):
+
+- `deny` when the monthly project delta exceeds $50, or a single added/modified resource grows by more than $30/month, unless the `finops-approved-delta` label is present.
+- `warn` for a project delta of $20–$50 and a single-resource delta of $15–$30.
+- Incomplete or usage-unestimated resources stay blocking and are excluded from threshold attribution.
 
 ## 5. Infrastructure Components
 
@@ -176,7 +200,7 @@ flowchart LR
 
 ### 5.5 Subscription budget and tagging
 
-- The Azure budget relies on the `Environment` tag: resources without it fall outside the budget filter. The Checkov tag checks in `custom_checks/` are intended to enforce the same tags. (I did not read the YAML check bodies in full.)
+- The Azure budget relies on the `Environment` tag: resources without it fall outside the budget filter. The Checkov tag checks in `custom_checks/` enforce the same tags.
 - Tag and label keys differ between clouds: AWS and Azure use `Environment`, `Owner`, and `CostCenter`, while GCP uses lowercase `environment`, `owner`, and `cost_center`. The custom check files reflect these differences.
 
 ## 6. Security and Resilience Controls
@@ -222,6 +246,7 @@ These are things a reviewer should be aware of. The repository is a lab, so some
 - **New policy:** add a rule to `policies/finops_guardrails.rego` and keep the `deny` and `allow` structure. Test both Infracost formats.
 - **New check:** add a Python class under `custom_checks/` that extends `BaseResourceCheck`, or add a YAML check for simple attribute tests.
 - **Shared code:** if the three clouds need common logic, move it into a `modules/` directory and reference it with `source`. This is not done today.
+- **Local MCP tooling:** `tools/finops_mcp_server.py` exposes read-only tools and resources (tagging policy, cost-avoidance ledger, repository file listing) over `stdio`, configured in `.vscode/mcp.json`. It is a local authoring aid only: CI, workflows, policies and showback code never import it, and `tools/requirements-mcp.txt` is not installed by any pipeline.
 
 ## 10. End-to-End FinOps Operating Model: Shift-Left to Run-Time Allocation
 

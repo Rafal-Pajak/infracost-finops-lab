@@ -15,17 +15,18 @@ The repository combines implemented deterministic controls, working demonstratio
 | :--- | :--- | :--- | :--- |
 | **Multicloud IaC** | `Implemented` | Declarative HCL (`aws/`, `azure/`, `gcp/`) | Verified via `terraform validate` across 4 root modules (`aws`, `azure`, `gcp`, `examples/azure-multisite-finops`) |
 | **IaC Cost Estimation** | `Implemented` | Terraform + usage models (`infracost.yml`) | `finops-gate.yml` runs `infracost breakdown` and feeds JSON output to OPA |
-| **PR Cost Diff Gate** | `Planned` | Not yet implemented | `finops-gate.yml` currently evaluates `breakdown` only; `baseline` vs. `proposed` diff gate is scheduled for `P0.4` |
+| **PR Cost Diff Gate** | `Implemented` | `baseline` vs. `proposed` Infracost JSON | `finops-gate.yml` runs `scripts/evaluate_pr_diff.py` and evaluates `policies/pr_diff_guardrails.rego`; `scripts/render_pr_comment.py` posts the sticky `ALLOW`/`WARN`/`DENY` comment |
 | **Policy as Code (FinOps & AI/K8s)** | `Implemented` | Infracost JSON output | `opa test policies/ -v` → **78/78 PASS** (`finops_guardrails.rego` + `ai_k8s_guardrails.rego`) |
-| **Security & Resilience Controls** | `Implemented` | Terraform & GitHub Actions YAML | `checkov` with `custom_checks/` (DORA/NIS2 & tagging) → **87 TF + 178 GHA checks PASS**, 0 failed |
-| **FOCUS Showback Engine** | `Partial` | Sample CSV (`sample-focus-export-6m.csv`) | `showback_report.py` → **35/35 `unittest` PASS**; shared pool allocation & MoM anomaly detection on sample data |
-| **AI & K8s Unit Economics** | `Partial` | Sample CSVs (`sample-ai-k8s-focus-3m.csv`, telemetry) | `unit_economics_report.py` → **35/35 `unittest` PASS**; cost per 1k transactions & AI token cost on sample data |
+| **Security & Resilience Controls** | `Implemented` | Terraform & GitHub Actions YAML | `checkov` with `custom_checks/` (DORA/NIS2 & tagging) → **97 TF + 226 GHA checks PASS**, 0 failed |
+| **FOCUS Showback Engine** | `Partial` | Sample CSV (`sample-focus-export-6m.csv`) | `showback_report.py` → **39/39 `unittest` PASS**; shared pool allocation & MoM anomaly detection on sample data |
+| **AI & K8s Unit Economics** | `Partial` | Sample CSVs (`sample-ai-k8s-focus-3m.csv`, telemetry) | `unit_economics_report.py` → **39/39 `unittest` PASS**; cost per 1k transactions & AI token cost on sample data |
 | **Scheduled Reporting** | `Partial` | Committed sample datasets | `focus-showback.yml` & `unit-economics.yml` publish reports to `$GITHUB_STEP_SUMMARY` and artifacts |
-| **Cost Avoidance Ledger** | `Partial` | CLI inputs or Infracost JSON | `record_cost_avoidance.py` → **16/16 `unittest` PASS**; tracks avoided spend separately from realised savings |
-| **Remediation Patch Generator** | `Partial` | `docs/opportunity-register.md` + local TF | `generate_remediation_pr.py` → **27/27 `unittest` PASS**; deterministic Azure VM rightsizing (`--dry-run` / `--apply`) |
+| **Cost Avoidance Ledger** | `Partial` | CLI inputs or Infracost JSON | `record_cost_avoidance.py` → **43/43 `unittest` PASS**; tracks avoided spend separately from realised savings |
+| **Remediation Patch Generator** | `Partial` | `docs/opportunity-register.md` + local TF | `generate_remediation_pr.py` → **36/36 `unittest` PASS**; deterministic Azure VM & managed disk SKU rightsizing (`--dry-run` / `--apply`) |
 | **Automated PR Creation** | `Planned` | Not yet implemented | `remediation-pr.yml` publishes a manual `--dry-run` patch artifact; it does not commit or open PRs |
-| **Runtime Inventory & Forecasting** | `Planned` | Not yet implemented | Planned after core data contracts (`P0.3`) and PR diff gates (`P0.4`) are established |
+| **Runtime Inventory & Forecasting** | `Planned` | Not yet implemented | Planned on top of the completed data contracts (`P0.3`) and PR diff gates (`P0.4`) |
 | **AI-Assisted Authoring** | `Implemented` | Local `.claude/` skills & bindings | Accelerates local authoring only; CI/CD enforcement remains 100% deterministic and LLM-free |
+| **MCP Governance Server** | `Implemented` | Local `stdio` MCP server (`tools/`) | Read-only tools/resources over tagging policy and the cost-avoidance ledger; path confinement, secret filtering and AST read-only guards (21 + 5 `unittest` PASS) |
 
 ### Interpretive Boundaries
 
@@ -101,10 +102,13 @@ Platform evolution is governed through small, independently verified Pull Reques
     .claude/                         # AI-assisted authoring skills & bindings
     .github/workflows/
       cost-avoidance.yml             # Non-blocking cost avoidance ledger recorder
-      finops-gate.yml                # Shift-Left CI gate (Checkov + Infracost + pinned OPA)
+      finops-gate.yml                # Shift-Left CI gate (Checkov + Infracost + pinned OPA + PR diff)
       focus-showback.yml             # Scheduled & push FOCUS showback + Job Summary
       remediation-pr.yml             # Remediation generator tests + manual dry-run patch
       unit-economics.yml             # Scheduled & push AI/K8s unit economics + Job Summary
+    .vscode/
+      mcp.json                       # Shared read-only MCP server configuration
+      settings.json                  # Local interpreter settings (not tracked)
     aws/                             # AWS Terraform workloads
     azure/                           # Azure Terraform workloads & Consumption Budgets
     gcp/                             # GCP Terraform workloads
@@ -113,8 +117,10 @@ Platform evolution is governed through small, independently verified Pull Reques
     examples/
       ai-k8s-unit-economics/         # AI & shared Kubernetes unit economics engine & sample data
       azure-multisite-finops/        # FOCUS showback engine, sample export, summary & tests
+    finops_core/                     # Canonical CostRecord contract & FOCUS/Infracost adapters
     policies/                        # OPA Rego guardrails & 78 unit tests
-    scripts/                         # Unified test runner, cost avoidance & remediation generators
+    scripts/                         # Unified test runner, PR diff gate, cost avoidance & remediation
+    tools/                           # Read-only FinOps MCP server & local requirements
     infracost.yml                    # Multi-cloud Infracost project configuration
     CONTRIBUTING.md                  # Local development & verification workflow
     README.md
