@@ -18,7 +18,9 @@ This document describes the architecture of the **Multi-Cloud Shift-Left FinOps 
 infracost-lab/
 ├── .github/
 │   ├── pull_request_template.md  FinOps PR cost-gate & client sign-off template
+│   ├── dependabot.yml            Weekly github-actions + pip update PRs
 │   └── workflows/
+│       ├── codeql.yml            CodeQL Python SAST (push/PR to main + weekly)
 │       ├── cost-avoidance.yml    Non-blocking cost avoidance ledger recorder
 │       ├── finops-gate.yml       CI gate (Checkov + Infracost + pinned OPA + PR diff)
 │       ├── focus-showback.yml    Scheduled & push FOCUS showback + Job Summary
@@ -133,6 +135,8 @@ The same three gates run in two places. The local hooks give fast feedback, and 
 | PR cost diff | Not run locally | `scripts/evaluate_pr_diff.py` compares `baseline` vs. `proposed` breakdowns, then `opa eval` on `policies/pr_diff_guardrails.rego` |
 | PR comment | Not run locally | `scripts/render_pr_comment.py` posts or updates the sticky `ALLOW`/`WARN`/`DENY` comment; forks fall back to the job summary |
 | Cost avoidance | Not run locally | `cost-avoidance.yml` records verified entries from `pr-diff-eval` artifacts without auto-committing |
+| Supply chain | Not run locally | `dependabot.yml` opens weekly update PRs; every `uses:` is pinned to a full commit SHA |
+| Python SAST | Not run locally | `codeql.yml` runs `security-extended` on `finops_core/`, `scripts/`, `tools/` |
 | Permissions | Local | `contents: read`, `pull-requests: write` |
 | Trigger | Commit of `.tf` files | Push to `main`, PRs to `main`, manual dispatch |
 
@@ -248,6 +252,16 @@ flowchart LR
 | Checkov skip list | `.checkov.yaml` skips `CKV_GCP_38`. Inline skips in the example for `CKV_AZURE_33`, `CKV2_AZURE_1`, and `CKV2_AZURE_21`, each with a justification. | Checkov configuration and inline annotations |
 | Private networking | Azure Key Vault and the FOCUS storage account, both via private endpoints | Terraform |
 | Identity and transport | IMDSv2 on AWS EC2, TLS 1.2 minimum on Azure storage, `force_ssl` on RDS | Terraform |
+
+### 6.1 Supply Chain and SAST
+
+| Control | Where | Mechanism |
+|---|---|---|
+| Action pinning | `.github/workflows/*.yml` | Every `uses:` references a full 40-character commit SHA with a trailing `# vN` comment; Checkov `CKV_GHA_*` rules fail the gate on a floating tag |
+| Dependency updates | `.github/dependabot.yml` | Weekly `github-actions` updates for `/` (rewrites the SHA and its version comment) and `pip` updates for `/tools` (`tools/requirements-mcp.txt`) |
+| Python SAST | `.github/workflows/codeql.yml` | CodeQL `security-extended` on `finops_core/`, `scripts/` and `tools/`, on push/PR to `main` and a weekly schedule; results upload to the code-scanning dashboard |
+
+Checkov covers IaC and workflow configuration; CodeQL covers the repository's own Python. The two are complementary and neither replaces the other.
 
 ## 7. Cost Model
 

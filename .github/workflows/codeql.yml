@@ -1,0 +1,65 @@
+name: CodeQL (Python SAST)
+
+# Static analysis of the repository's own Python code. Checkov covers IaC and workflow
+# configuration; CodeQL covers the Python sources (cost contract, CLI scripts, MCP server).
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "finops_core/**"
+      - "scripts/**"
+      - "tools/**"
+      - ".github/workflows/codeql.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "finops_core/**"
+      - "scripts/**"
+      - "tools/**"
+      - ".github/workflows/codeql.yml"
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze Python
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ["python"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-extended
+          config: |
+            paths:
+              - finops_core
+              - scripts
+              - tools
+            paths-ignore:
+              - "**/test_*.py"
+              - "**/__pycache__"
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          category: "/language:${{ matrix.language }}"
