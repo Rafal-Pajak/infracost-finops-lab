@@ -22,12 +22,13 @@ This register tracks identified cloud cost optimisation opportunities, estimated
 | **OPT-003** | Azure (`finops-data`) | Enforce blob lifecycle policy (Cool tier + Delete after 90d) on FOCUS cost export storage | `$180.00` | `$2,160.00` | Low (1 PR, ~30 min) | Low | **Approved** | Awaiting client Change Window |
 | **OPT-004** | AWS (`eks-prod`) | Rightsize Kubernetes worker node requests/limits and enable Karpenter consolidation for off-peak scaling | `$360.00` | `$4,320.00` | Medium (2 PRs, ~4 hrs) | Medium | **In Review** | Kubecost + P99 latency baseline |
 | **OPT-005** | Multi-Cloud (`prod`) | Purchase 1-Year No-Upfront Compute Savings Plan covering 70% steady-state baseline across Azure & AWS | `$450.00` | `$5,400.00` | Low (Commercial sign-off) | Low | **Identified** | Coverage model ready for client CFO/FinOps |
+| **OPT-006** | Azure (`dev-storage`) | Rightsize managed disk SKU from `Premium_LRS` to `StandardSSD_LRS` for non-prod data disks based on 30-day P95 IOPS < 150 | `$85.00` | `$1,020.00` | Low (1 PR, ~20 min) | Low | **Approved** | Azure Monitor disk IOPS telemetry |
 
 ---
 
 ## Automated Remediation PRs (Pull Request-as-a-Service)
 
-Rightsizing entries phrased as "Rightsize ... from `<old>` to `<new>`" can be turned into a deterministic Terraform change by `scripts/generate_remediation_pr.py`. It reads this table, rewrites only the VM `size` attribute, and refuses to write if any tag (`Environment`, `Owner`, `CostCenter`) or DORA/NIS2 attribute would change. It is idempotent and never commits: a human still opens, reviews and merges the PR.
+Rightsizing entries phrased as "Rightsize ... from `<old>` to `<new>`" (VM `size` or managed disk `storage_account_type`) can be turned into a deterministic Terraform change by `scripts/generate_remediation_pr.py`. It reads this table, rewrites only the target top-level attribute, and refuses to write if any tag (`Environment`, `Owner`, `CostCenter`) or DORA/NIS2 attribute would change. It is idempotent and never commits: a human still opens, reviews and merges the PR.
 
     python3 scripts/generate_remediation_pr.py --opportunity-id OPT-001 --dry-run
     python3 scripts/generate_remediation_pr.py --opportunity-id OPT-001 --output-patch opt-001.patch

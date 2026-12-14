@@ -281,5 +281,116 @@ class TestRegressionEdgeCases(Base):
         self.assertEqual(opp.id, "OPT-042")
 
 
+
+
+class ManagedDiskRemediationTests(unittest.TestCase):
+    DISK_REGISTER = """# Register
+
+| ID | Scope | Description | Monthly | Annual | Effort | Risk | Status | Evidence |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **OPT-006** | Azure (`dev-storage`) | Rightsize managed disk SKU from `Premium_LRS` to `StandardSSD_LRS` for non-prod disks | `$85.00` | `$1,020.00` | Low | Low | **Approved** | IOPS |
+| **OPT-007** | Azure (`dev-storage`) | Rightsize managed disk SKU from `Premium_LRS` to `UltraSSD_Invalid` | `$10.00` | `$120.00` | Low | Low | **Identified** | test |
+"""
+
+    DISK_TF = '''locals {
+  common_tags = {
+    Environment = "prod"
+    Owner       = "platform-team"
+    CostCenter  = "CC-4100"
+  }
+}
+
+resource "azurerm_managed_disk" "data" {
+  name                 = "disk-data-dev-01"
+  location             = "westeurope"
+  resource_group_name  = "rg-dev"
+  storage_account_type = "Premium_LRS"
+  create_option        = "Empty"
+  disk_size_gb         = 128
+  tags                 = local.common_tags
+}
+
+resource "azurerm_linux_virtual_machine" "vm" {
+  name                       = "vm-app-prod-01"
+  size                       = "Standard_B2ls_v2"
+  allow_extension_operations = false
+
+  os_disk {
+    caching              = "ReadWrite"
+    storage_account_type = "Premium_LRS"
+  }
+
+  tags = local.common_tags
+}
+
+resource "azurerm_key_vault" "kv" {
+  purge_protection_enabled = true
+  sku_name                 = "standard"
+  tags                     = local.common_tags
+}
+'''
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = Path(self._tmp.name)
+        self.register = self.dir / "register.md"
+        self.register.write_text(self.DISK_REGISTER, encoding="utf-8")
+        self.tf_dir = self.dir / "tf"
+        self.tf_dir.mkdir(exist_ok=True)
+        self.tf = self.tf_dir / "main.tf"
+        self.tf.write_text(self.DISK_TF, encoding="utf-8")
+
+    def args(self, *extra, opp="OPT-006"):
+        return ["--opportunity-id", opp, "--register", str(self.register), "--tf-dir", str(self.tf_dir), *extra]
+
+    def test_extract_disk_sku_remediation_and_reject_invalid_sku(self):
+        opps = g.parse_register(self.DISK_REGISTER)
+        action = g.extract_remediation(opps[0])
+        self.assertEqual(action, g.RemediationAction("disk_sku", "Premium_LRS", "StandardSSD_LRS"))
+        with self.assertRaises(g.RemediationError):
+            g.extract_remediation(opps[1])
+
+    def test_apply_rewrites_only_managed_disk_top_level_sku(self):
+        code, out, _ = run(self.args("--apply"))
+        self.assertEqual(code, 0)
+        self.assertIn("rightsize disk SKU Premium_LRS -> StandardSSD_LRS", out)
+        new = self.tf.read_text(encoding="utf-8")
+        self.assertIn('  storage_account_type = "StandardSSD_LRS"\n', new)
+        # Nested VM os_disk.storage_account_type must remain untouched
+        self.assertIn('    storage_account_type = "Premium_LRS"\n', new)
+        self.assertEqual(g._strip_attr_lines(self.DISK_TF, "storage_account_type"), g._strip_attr_lines(new, "storage_account_type"))
+
+    def test_disk_apply_is_idempotent_and_preserves_governance(self):
+        run(self.args("--apply"))
+        first = self.tf.read_text(encoding="utf-8")
+        for needle in (
+            'Environment = "prod"',
+            'Owner       = "platform-team"',
+            'CostCenter  = "CC-4100"',
+            "allow_extension_operations = false",
+            "purge_protection_enabled = true",
+        ):
+            self.assertIn(needle, first)
+        code, out, _ = run(self.args("--apply"))
+        self.assertEqual(code, 0)
+        self.assertIn("Nothing to change", out)
+        self.assertEqual(self.tf.read_text(encoding="utf-8"), first)
+
+    def test_guard_rejects_non_disk_attribute_change(self):
+        with self.assertRaises(g.RemediationError):
+            g.assert_governance_preserved(
+                self.DISK_TF,
+                self.DISK_TF.replace("disk_size_gb         = 128", "disk_size_gb         = 64"),
+                attribute_name="storage_account_type",
+            )
+
+    def test_real_register_opt006_is_automatable_and_noop_on_repo(self):
+        opps = g.parse_register(g.DEFAULT_REGISTER.read_text(encoding="utf-8"))
+        action = g.extract_remediation(g.find_opportunity(opps, "OPT-006"))
+        self.assertEqual(action, g.RemediationAction("disk_sku", "Premium_LRS", "StandardSSD_LRS"))
+        self.assertEqual(g.plan_action_changes(g.DEFAULT_TF_DIR, action), {})
+
+
 if __name__ == "__main__":
     unittest.main()
