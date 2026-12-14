@@ -181,7 +181,10 @@ class TestReadOnlyAndIsolation(unittest.TestCase):
         self.assertEqual(tools, ["list_repo_files", "read_cost_avoidance_ledger", "read_tagging_policy"])
 
     def test_ci_and_gates_do_not_reference_the_mcp_server(self):
-        needles = ("finops_mcp_server", "finops_readonly", "tools/", "mcp.server")
+        # Import/install needles, not the bare "tools/" directory: codeql.yml legitimately lists
+        # tools/** as a scan path and dependabot.yml names /tools for pip updates, but neither
+        # imports the server module nor installs tools/requirements-mcp.txt.
+        needles = ("finops_mcp_server", "finops_readonly", "mcp.server", "requirements-mcp")
         targets = list((REPO_ROOT / ".github").rglob("*.y*ml")) + \
             list((REPO_ROOT / "policies").rglob("*")) + \
             [REPO_ROOT / "examples/azure-multisite-finops/showback_report.py"]

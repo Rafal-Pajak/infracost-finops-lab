@@ -54,7 +54,8 @@ Full context and consequences per decision: [docs/design-decisions.md](docs/desi
 | **IaC Cost Estimation** | `Implemented` | Terraform + usage models (`infracost.yml`) | `finops-gate.yml` runs `infracost breakdown` and feeds JSON output to OPA |
 | **PR Cost Diff Gate** | `Implemented` | `baseline` vs. `proposed` Infracost JSON | `finops-gate.yml` runs `scripts/evaluate_pr_diff.py` and evaluates `policies/pr_diff_guardrails.rego`; `scripts/render_pr_comment.py` posts the sticky `ALLOW`/`WARN`/`DENY` comment |
 | **Policy as Code (FinOps & AI/K8s)** | `Implemented` | Infracost JSON output | `opa test policies/ -v` → **78/78 PASS** (`finops_guardrails.rego` + `ai_k8s_guardrails.rego`) |
-| **Security & Resilience Controls** | `Implemented` | Terraform & GitHub Actions YAML | `checkov` with `custom_checks/` (DORA/NIS2 & tagging) → **97 TF + 226 GHA checks PASS**, 0 failed |
+| **Security & Resilience Controls** | `Implemented` | Terraform & GitHub Actions YAML | `checkov` with `custom_checks/` (DORA/NIS2 & tagging) → **97 TF + 250 GHA checks PASS**, 0 failed |
+| **Supply Chain & SAST** | `Implemented` | `.github/dependabot.yml`, `.github/workflows/codeql.yml` | Dependabot tracks SHA-pinned actions and `tools/requirements-mcp.txt`; CodeQL runs `security-extended` on `finops_core/`, `scripts/`, `tools/` |
 | **FOCUS Showback Engine** | `Partial` | Sample CSV (`sample-focus-export-6m.csv`) | `showback_report.py` → **39/39 `unittest` PASS**; shared pool allocation & MoM anomaly detection on sample data |
 | **AI & K8s Unit Economics** | `Partial` | Sample CSVs (`sample-ai-k8s-focus-3m.csv`, telemetry) | `unit_economics_report.py` → **39/39 `unittest` PASS**; cost per 1k transactions & AI token cost on sample data |
 | **Scheduled Reporting** | `Partial` | Committed sample datasets | `focus-showback.yml` & `unit-economics.yml` publish reports to `$GITHUB_STEP_SUMMARY` and artifacts |
@@ -108,7 +109,8 @@ What does the business get out of this, and why continuous FinOps instead of a o
 | Layer | Tool / Suite | Command | Verified Result (`b0f9befd`) |
 | :--- | :--- | :--- | :--- |
 | **IaC Configuration** | Terraform `v1.17.2` | `terraform -chdir=<dir> validate` | **4/4 root modules VALID** (`aws`, `azure`, `gcp`, `examples/azure-multisite-finops`) |
-| **IaC Security & Tagging** | Checkov `3.4.14` + Custom Checks | `checkov --config-file .checkov.yaml --external-checks-dir custom_checks --quiet --compact` | **97 TF + 226 GHA passed**, 0 failed |
+| **IaC Security & Tagging** | Checkov `3.4.14` + Custom Checks | `checkov --config-file .checkov.yaml --external-checks-dir custom_checks --quiet --compact` | **97 TF + 250 GHA passed**, 0 failed |
+| **Supply Chain & SAST** | Dependabot + CodeQL `v3` | `dependabot.yml` (weekly), `codeql.yml` (push/PR/weekly) | Actions pinned to full commit SHAs; CodeQL `security-extended` on `finops_core/`, `scripts/`, `tools/` |
 | **Policy Guardrails** | OPA (`opa test`) | `opa test policies/ -v` | **78/78 unit tests PASS** |
 | **Canonical Cost Contract (`finops_core`)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s finops_core -v` | **10/10 unit tests PASS** (`CostRecord`, currency & schema validation) |
 | **Unified Python Suite** | Python `unittest` (stdlib) | `REQUIRE_CHECKOV=1 python3 scripts/run_tests.py -v` | **270/270 unit tests PASS** (`finops_core`, multi-site Azure showback, AI K8s unit economics, CLI scripts, read-only MCP server, Markdown link lint, and Checkov custom policies; 0 skipped) |
@@ -134,16 +136,20 @@ Platform evolution is governed through small, independently verified Pull Reques
 * **P2.1 & P2.1b (Done):** Checkov custom rule coverage audit & expansion (`aws_db_instance`, `azurerm_storage_account`, `azurerm_key_vault`, `azurerm_virtual_network`, `azurerm_private_endpoint`, `azurerm_network_interface`, `azurerm_network_security_group` mandatory FinOps tags) with unit and HCL negative tests (expanded through PR #28–#29 to 219/219 Python + 78/78 OPA + 97 TF / 226 GHA Checkov checks).
 * **P2.2 (Done):** Deterministic Azure Managed Disk SKU rightsizing (`storage_account_type` on `azurerm_managed_disk`) in `scripts/generate_remediation_pr.py` with SKU allowlist, nested `os_disk` isolation, and DORA/NIS2 + FinOps tag preservation (`OPT-006`, 224/224 Python + 78/78 OPA tests).
 * **MCP Governance Server — B1 & B2 (Done):** Local `stdio` read-only MCP server (`tools/finops_mcp_server.py`, `tools/finops_readonly.py`) and shared `.vscode/mcp.json` configuration with symlink-safe path confinement, secret filtering, and AST read-only guards (270/270 Python + 78/78 OPA tests).
+* **P3.1 (Done):** Supply-chain and SAST hardening — every workflow action pinned to a full commit SHA with a trailing version comment, `.github/dependabot.yml` (weekly `github-actions` + `pip` updates) and `.github/workflows/codeql.yml` (`security-extended` on `finops_core/`, `scripts/`, `tools/`; push/PR to `main` plus a weekly schedule). Checkov now reports **97 TF + 250 GHA** checks.
 
 ## Repository Structure
 
     .claude/                         # AI-assisted authoring skills & bindings
-    .github/workflows/
-      cost-avoidance.yml             # Non-blocking cost avoidance ledger recorder
-      finops-gate.yml                # Shift-Left CI gate (Checkov + Infracost + pinned OPA + PR diff)
-      focus-showback.yml             # Scheduled & push FOCUS showback + Job Summary
-      remediation-pr.yml             # Remediation generator tests + manual dry-run patch
-      unit-economics.yml             # Scheduled & push AI/K8s unit economics + Job Summary
+    .github/
+      dependabot.yml                 # Weekly github-actions + pip update PRs
+      workflows/
+        codeql.yml                   # CodeQL Python SAST (push/PR to main + weekly)
+        cost-avoidance.yml           # Non-blocking cost avoidance ledger recorder
+        finops-gate.yml              # Shift-Left CI gate (Checkov + Infracost + pinned OPA + PR diff)
+        focus-showback.yml           # Scheduled & push FOCUS showback + Job Summary
+        remediation-pr.yml           # Remediation generator tests + manual dry-run patch
+        unit-economics.yml           # Scheduled & push AI/K8s unit economics + Job Summary
     .vscode/
       mcp.json                       # Shared read-only MCP server configuration
       settings.json                  # Local interpreter settings (not tracked)

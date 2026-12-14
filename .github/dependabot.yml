@@ -1,0 +1,41 @@
+# Dependabot configuration for supply-chain hygiene.
+# Actions are pinned to full commit SHAs in .github/workflows/, so Dependabot is the
+# mechanism that keeps those pins current (it rewrites the SHA and the trailing version comment).
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Warsaw"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(ci)"
+    labels:
+      - "dependencies"
+      - "github-actions"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  # Local authoring dependency only (read-only MCP server). CI never installs it.
+  # Dependabot's pip ecosystem discovers requirement files by name; this file starts with
+  # "requirements", which is the documented heuristic. If a future Dependabot release stops
+  # detecting it, rename to tools/mcp-requirements.txt (the "-requirements.txt" suffix is the
+  # most reliable pattern) and update the three documentation references.
+  - package-ecosystem: "pip"
+    directory: "/tools"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Warsaw"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(deps)"
+    labels:
+      - "dependencies"
+      - "python"
