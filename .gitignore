@@ -2,7 +2,9 @@
 .terraform/
 *.tfstate*
 infracost-base.json
-.vscode/
+# Editor settings stay local; only the shared read-only MCP config is tracked
+.vscode/*
+!.vscode/mcp.json
 
 # Terraform plan artifacts & lockfiles
 *.tfplan
