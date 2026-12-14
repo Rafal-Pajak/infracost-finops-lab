@@ -70,13 +70,13 @@ What does the business get out of this, and why continuous FinOps instead of a o
 | Layer | Tool / Suite | Command | Verified Result (`b0f9befd`) |
 | :--- | :--- | :--- | :--- |
 | **IaC Configuration** | Terraform `v1.17.2` | `terraform -chdir=<dir> validate` | **4/4 root modules VALID** (`aws`, `azure`, `gcp`, `examples/azure-multisite-finops`) |
-| **IaC Security & Tagging** | Checkov `3.4.14` + Custom Checks | `checkov --config-file .checkov.yaml --external-checks-dir custom_checks --quiet --compact` | **94 TF + 226 GHA passed**, 0 failed |
+| **IaC Security & Tagging** | Checkov `3.4.14` + Custom Checks | `checkov --config-file .checkov.yaml --external-checks-dir custom_checks --quiet --compact` | **97 TF + 226 GHA passed**, 0 failed |
 | **Policy Guardrails** | OPA (`opa test`) | `opa test policies/ -v` | **78/78 unit tests PASS** |
 | **Canonical Cost Contract (`finops_core`)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s finops_core -v` | **10/10 unit tests PASS** (`CostRecord`, currency & schema validation) |
-| **Unified Python Suite** | Python `unittest` (stdlib) | `REQUIRE_CHECKOV=1 python3 scripts/run_tests.py -v` | **217/217 unit tests PASS** (`finops_core`, multi-site Azure showback, AI K8s unit economics, CLI scripts, and Checkov custom policies; 0 skipped) |
+| **Unified Python Suite** | Python `unittest` (stdlib) | `REQUIRE_CHECKOV=1 python3 scripts/run_tests.py -v` | **219/219 unit tests PASS** (`finops_core`, multi-site Azure showback, AI K8s unit economics, CLI scripts, and Checkov custom policies; 0 skipped) |
 | **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **39/39 unit tests PASS** (incl. negative credits & normalization) |
 | **AI & K8s Unit Economics** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/ai-k8s-unit-economics -v` | **39/39 unit tests PASS** (incl. zero-denominator & credit edge cases) |
-| **Scripts (Avoidance & Remediation)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | **122/122 unit tests PASS** (incl. schema fallback, escaping & AST/block safety) |
+| **Scripts (Avoidance & Remediation)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | **131/131 unit tests PASS** (incl. schema fallback, escaping & AST/block safety) |
 
 ## Controlled Roadmap (Phase P0)
 
@@ -92,7 +92,7 @@ Platform evolution is governed through small, independently verified Pull Reques
 * **P1.2b (Done):** PR comment threshold attribution (`Threshold Attribution & Estimate Status`: $15/$30 per resource, $25/$50 per project, annualized extrapolation labelled as not a budget) and explicit per-resource `estimate_status` (`complete` / `usage_unestimated` / `incomplete`) in `resource_changes`; unestimated resources are excluded from threshold attribution. Verdicts still come only from OPA (185/185 Python + 78/78 OPA tests).
 * **P1.3 (Done):** Cost Avoidance Ledger contract (`scripts/record_cost_avoidance.py`) — entries are written only from two `pr-diff-eval.json` artifacts (blocked + revised) with mandatory `--blocked-sha`/`--revised-sha`/`--approved-by` provenance; avoidance is floored at the pre-change baseline, incomplete/unestimated/mismatched resources are reported as `[skipped]`, entries are keyed by `(pr, project, resource)`, and `illustrative` seed entries are excluded from totals (210/210 Python + 78/78 OPA tests at PR merge).
 * **P0.5 (Done):** Auditable governance decision trail linking blocked (`DENY`) and revised (`ALLOW`) `finops-gate.yml` `pr-diff-eval` artifacts to verified `Cost Avoidance` entries in `cost-avoidance.yml` without auto-committing or double-counting.
-* **P2.1 (Done):** Checkov custom rule coverage audit & expansion (`aws_db_instance`, `azurerm_storage_account`, `azurerm_key_vault` mandatory FinOps tags) with unit and HCL negative tests (210/210 Python + 78/78 OPA + 90 TF / 214 GHA Checkov checks at PR merge; expanded in P2.1b to 217 Python + 78 OPA + 94 TF / 226 GHA checks).
+* **P2.1 & P2.1b (Done):** Checkov custom rule coverage audit & expansion (`aws_db_instance`, `azurerm_storage_account`, `azurerm_key_vault`, `azurerm_virtual_network`, `azurerm_private_endpoint`, `azurerm_network_interface`, `azurerm_network_security_group` mandatory FinOps tags) with unit and HCL negative tests (expanded through PR #28–#29 to 219/219 Python + 78/78 OPA + 97 TF / 226 GHA Checkov checks).
 
 ## Repository Structure
 
