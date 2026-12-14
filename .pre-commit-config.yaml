@@ -16,3 +16,17 @@ repos:
         language: system
         pass_filenames: false
         files: \.tf$
+
+      - id: opa-policy-unit-tests
+        name: OPA Policy Unit Tests (78 Rego tests)
+        entry: opa test policies/ -v
+        language: system
+        pass_filenames: false
+        files: ^policies/.*\.rego$
+
+      - id: markdown-link-check
+        name: Markdown Link & Anchor Check
+        entry: python3 scripts/check_markdown_links.py
+        language: system
+        pass_filenames: false
+        files: \.md$

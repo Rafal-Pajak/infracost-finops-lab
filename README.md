@@ -74,10 +74,11 @@ What does the business get out of this, and why continuous FinOps instead of a o
 | **IaC Security & Tagging** | Checkov `3.4.14` + Custom Checks | `checkov --config-file .checkov.yaml --external-checks-dir custom_checks --quiet --compact` | **97 TF + 226 GHA passed**, 0 failed |
 | **Policy Guardrails** | OPA (`opa test`) | `opa test policies/ -v` | **78/78 unit tests PASS** |
 | **Canonical Cost Contract (`finops_core`)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s finops_core -v` | **10/10 unit tests PASS** (`CostRecord`, currency & schema validation) |
-| **Unified Python Suite** | Python `unittest` (stdlib) | `REQUIRE_CHECKOV=1 python3 scripts/run_tests.py -v` | **250/250 unit tests PASS** (`finops_core`, multi-site Azure showback, AI K8s unit economics, CLI scripts, read-only MCP server, and Checkov custom policies; 0 skipped) |
+| **Unified Python Suite** | Python `unittest` (stdlib) | `REQUIRE_CHECKOV=1 python3 scripts/run_tests.py -v` | **270/270 unit tests PASS** (`finops_core`, multi-site Azure showback, AI K8s unit economics, CLI scripts, read-only MCP server, Markdown link lint, and Checkov custom policies; 0 skipped) |
 | **FOCUS Showback Engine** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/azure-multisite-finops -v` | **39/39 unit tests PASS** (incl. negative credits & normalization) |
 | **AI & K8s Unit Economics** | Python `unittest` (stdlib) | `python3 -m unittest discover -s examples/ai-k8s-unit-economics -v` | **39/39 unit tests PASS** (incl. zero-denominator & credit edge cases) |
-| **Scripts & Tooling (Avoidance, Remediation & MCP)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | **162/162 unit tests PASS** (incl. VM/disk SKU remediation, schema fallback, path confinement & AST/block safety) |
+| **Scripts & Tooling (Avoidance, Remediation & MCP)** | Python `unittest` (stdlib) | `python3 -m unittest discover -s scripts -v` | **182/182 unit tests PASS** (incl. VM/disk SKU remediation, schema fallback, path confinement & AST/block safety, checkov PATH fallback, Markdown link lint) |
+| **Docs & Link Lint** | Python `unittest` (stdlib) | `python3 scripts/check_markdown_links.py` | **0 broken links / anchors** across 20 Markdown files; runs in `finops-gate.yml` and pre-commit |
 
 ## Controlled Roadmap (Phase P0)
 
@@ -95,7 +96,7 @@ Platform evolution is governed through small, independently verified Pull Reques
 * **P0.5 (Done):** Auditable governance decision trail linking blocked (`DENY`) and revised (`ALLOW`) `finops-gate.yml` `pr-diff-eval` artifacts to verified `Cost Avoidance` entries in `cost-avoidance.yml` without auto-committing or double-counting.
 * **P2.1 & P2.1b (Done):** Checkov custom rule coverage audit & expansion (`aws_db_instance`, `azurerm_storage_account`, `azurerm_key_vault`, `azurerm_virtual_network`, `azurerm_private_endpoint`, `azurerm_network_interface`, `azurerm_network_security_group` mandatory FinOps tags) with unit and HCL negative tests (expanded through PR #28–#29 to 219/219 Python + 78/78 OPA + 97 TF / 226 GHA Checkov checks).
 * **P2.2 (Done):** Deterministic Azure Managed Disk SKU rightsizing (`storage_account_type` on `azurerm_managed_disk`) in `scripts/generate_remediation_pr.py` with SKU allowlist, nested `os_disk` isolation, and DORA/NIS2 + FinOps tag preservation (`OPT-006`, 224/224 Python + 78/78 OPA tests).
-* **MCP Governance Server — B1 & B2 (Done):** Local `stdio` read-only MCP server (`tools/finops_mcp_server.py`, `tools/finops_readonly.py`) and shared `.vscode/mcp.json` configuration with symlink-safe path confinement, secret filtering, and AST read-only guards (250/250 Python + 78/78 OPA tests).
+* **MCP Governance Server — B1 & B2 (Done):** Local `stdio` read-only MCP server (`tools/finops_mcp_server.py`, `tools/finops_readonly.py`) and shared `.vscode/mcp.json` configuration with symlink-safe path confinement, secret filtering, and AST read-only guards (270/270 Python + 78/78 OPA tests).
 
 ## Repository Structure
 

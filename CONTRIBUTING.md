@@ -33,11 +33,15 @@ Run FOCUS showback unit tests (39 tests):
 
     python3 -m unittest discover -s examples/azure-multisite-finops -v
 
-Run the unified Python test suite across all modules (250 tests: `finops_core` 10, FOCUS showback 39, AI/K8s unit economics 39, `scripts` 162):
+Run the unified Python test suite across all modules (270 tests: `finops_core` 10, FOCUS showback 39, AI/K8s unit economics 39, `scripts` 182):
 
     REQUIRE_CHECKOV=1 python3 scripts/run_tests.py -v
 
-`REQUIRE_CHECKOV=1` turns a *skipped* Checkov test into a hard failure. It does not install Checkov and does not convert a missing executable into a readable error — keep `.venv/bin` on `PATH` as described in section 2.
+`REQUIRE_CHECKOV=1` turns a *skipped* Checkov test into a hard failure. It does not install Checkov; the runner instead prepends the interpreter's own `bin` directory to `PATH` when `checkov` is not already resolvable, so `python3 scripts/run_tests.py` works from an unactivated `.venv` too. Keep `.venv/bin` on `PATH` as described in section 2 when you want the shell itself to resolve `checkov`.
+
+Check Markdown links and heading anchors offline (no network, no rate limits):
+
+    python3 scripts/check_markdown_links.py
 
 The same command also runs the PR diff gate, PR comment renderer, cost avoidance, remediation generator, MCP server and VS Code MCP config tests. Preview a remediation for an Opportunity Register entry (never writes; use `--apply` to edit the `.tf` files, `--output-patch FILE` to save the diff):
 
@@ -62,10 +66,12 @@ Regenerate the FOCUS showback summary after modifying `showback_report.py` or `s
 
 ## 4. Pre-Commit Hooks
 
-Install and run the automated local gate (Checkov + Infracost + OPA) across all files:
+Install and run the automated local gate (Checkov + Infracost + OPA + Markdown links) across all files:
 
     pre-commit install
     pre-commit run --all-files
+
+The hooks run `checkov` on `.tf` changes, the Infracost/OPA guardrail evaluation, `opa test policies/ -v` (78 Rego tests) on `policies/**/*.rego` changes, and `scripts/check_markdown_links.py` on `.md` changes, so policy and documentation breakage is caught before `git commit` reaches GitHub Actions.
 
 ## 5. Read-Only MCP Server (VS Code, optional)
 

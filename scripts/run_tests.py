@@ -7,6 +7,7 @@ same-named modules in different directories cannot shadow each other. Duplicate 
 basenames across directories are rejected up front.
 """
 import os
+import shutil
 import sys
 import unittest
 from pathlib import Path
@@ -55,8 +56,27 @@ def discover_isolated(test_dir, loader=None, pattern=PATTERN):
                 del sys.modules[name]
 
 
+def ensure_checkov_on_path(env=None, executable=None):
+    """Expose the interpreter's own ``checkov`` when the venv bin directory is not on PATH.
+
+    Returns the directory that was prepended, or ``None`` when nothing changed.
+    """
+    env = os.environ if env is None else env
+    if shutil.which("checkov", path=env.get("PATH", "")):
+        return None
+    candidate = Path(sys.executable if executable is None else executable).parent
+    if not (candidate / "checkov").exists():
+        return None
+    env["PATH"] = os.pathsep.join(p for p in (str(candidate), env.get("PATH", "")) if p)
+    return candidate
+
+
 def main(argv=None):
     verbosity = 2 if (argv and "-v" in argv) else 1
+
+    added = ensure_checkov_on_path()
+    if added is not None:
+        print(f"note: checkov not on PATH; prepended {added}", file=sys.stderr)
 
     duplicates = find_duplicate_test_modules()
     if duplicates:

@@ -94,7 +94,8 @@ The same three gates run in two places. The local hooks give fast feedback, and 
 |---|---|---|
 | Security and tagging | `checkov` 3.4.14 in a pre-commit-managed environment (same version as the CI image), runs on `.tf` changes | `bridgecrewio/checkov-action@v12`, scans `.` |
 | Cost estimate | `infracost scan .` | `infracost breakdown --config-file infracost.yml` |
-| Policy | `opa eval` on `inspect --json` output | `opa eval` on the breakdown JSON |
+| Policy | `opa eval` on `inspect --json` output, plus `opa test policies/ -v` | `opa eval` on the breakdown JSON, plus `opa test policies/ -v` |
+| Docs & links | `scripts/check_markdown_links.py` on `.md` changes | `scripts/check_markdown_links.py` on every PR |
 | PR cost diff | Not run locally | `scripts/evaluate_pr_diff.py` compares `baseline` vs. `proposed` breakdowns, then `opa eval` on `policies/pr_diff_guardrails.rego` |
 | PR comment | Not run locally | `scripts/render_pr_comment.py` posts or updates the sticky `ALLOW`/`WARN`/`DENY` comment; forks fall back to the job summary |
 | Cost avoidance | Not run locally | `cost-avoidance.yml` records verified entries from `pr-diff-eval` artifacts without auto-committing |
