@@ -19,7 +19,7 @@
 
 ### 3. Policy-as-Code & Tagging Compliance
 * [ ] `terraform fmt -check` and `terraform validate` passed.
-* [ ] `Checkov` security & tagging checks passed (mandatory tags: `Environment`, `Owner`, `CostCenter`, `Service`).
+* [ ] `Checkov` security & tagging checks passed (Checkov-enforced tags: `Environment`, `Owner`, `CostCenter`; recommended additional tag: `Service`).
 * [ ] `OPA / Rego` FinOps budget & SKU guardrails passed.
 
 ### 4. Client Governance & Explicit Sign-Off
