@@ -1,0 +1,2 @@
+# Local authoring only (VS Code). Not used by CI.
+mcp==2.3.0
