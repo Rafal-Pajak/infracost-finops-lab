@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "infracost-finops-readonly": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/.venv/bin/python",
+      "args": [
+        "${workspaceFolder}/tools/finops_mcp_server.py"
+      ]
+    }
+  }
+}
