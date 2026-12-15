@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           if [ -z "${INFRACOST_API_KEY:-}" ] && [ "${GITHUB_ACTOR:-}" = "dependabot[bot]" ]; then
             echo "::notice title=FinOps PR Diff::INFRACOST_API_KEY is unavailable for Dependabot PRs; using empty cost snapshot."
-            printf '{"version":"0.2","currency":"USD","totalMonthlyCost":"0","projects":[]}\n' > /tmp/infracost-proposed.json
+            printf '{"version":"0.2","currency":"USD","totalMonthlyCost":"0","projects":[{"name":"dependabot-noop","currency":"USD","breakdown":{"resources":[],"totalMonthlyCost":"0"}}]}\n' > /tmp/infracost-proposed.json
             cp /tmp/infracost-proposed.json /tmp/infracost-baseline.json
           else
             infracost breakdown --config-file infracost.yml --format json --out-file /tmp/infracost-proposed.json
