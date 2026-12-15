@@ -138,6 +138,10 @@ Platform evolution is governed through small, independently verified Pull Reques
 * **MCP Governance Server — B1 & B2 (Done):** Local `stdio` read-only MCP server (`tools/finops_mcp_server.py`, `tools/finops_readonly.py`) and shared `.vscode/mcp.json` configuration with symlink-safe path confinement, secret filtering, and AST read-only guards (270/270 Python + 78/78 OPA tests).
 * **P3.1 (Done):** Supply-chain and SAST hardening — every workflow action pinned to a full commit SHA with a trailing version comment, `.github/dependabot.yml` (weekly `github-actions` + `pip` updates) and `.github/workflows/codeql.yml` (`security-extended` on `finops_core/`, `scripts/`, `tools/`; push/PR to `main` plus a weekly schedule). Checkov now reports **97 TF + 250 GHA** checks.
 
+* **P4.1 (Planned — K8s Front-Door Guardrails):** Enforce `ResourceQuota`, `LimitRange`, explicit container `requests`, and HPA/VPA non-overlap checks in `policies/ai_k8s_guardrails.rego` and Checkov custom policies (`OPT-007`).
+* **P4.2 (Planned — Telemetry-Safe Rightsizing & Idle Attribution):** Extend `unit_economics_report.py` and `generate_remediation_pr.py` with P95/P99 percentile sizing, `THROTTLED` / `NO_RECOMMENDATION` protection (`HEAL` vs. `CUT`), and monetary `Reserved vs. Used` waste attribution per `Owner` (`OPT-008`).
+* **P4.3 (Planned — Zombie/Sprawl Detection):** Flag zero-telemetry, non-zero-cost resources (`ZOMBIE / SPRAWL`) in FOCUS showback exports for owner review without automatic deletion (`OPT-009`).
+
 ## Repository Structure
 
     .claude/                         # AI-assisted authoring skills & bindings
