@@ -44,3 +44,33 @@ Entries without a deterministic rule (for example OPT-005, a commercial commitme
 3. **Approved:** Client stakeholder signed off on technical risk and change window (or commercial commitment).
 4. **Realised:** Change promoted to production; post-deployment billing variance verified against baseline.
 5. **Declined / Deferred:** Rejected due to performance/SLA constraints or upcoming architectural migration (rationale recorded).
+## Phase P4 — Runtime Kubernetes Guardrails & Telemetry-Safe FinOps (Parked)
+
+### OPT-007: Kubernetes Front-Door Resource & Autoscaling Guardrails
+* **Status:** `Planned`
+* **Target Layer:** Shift-Left Policy-as-Code (`policies/ai_k8s_guardrails.rego`, `custom_checks/`)
+* **Problem:** Workloads deployed without `ResourceQuota`, `LimitRange`, or explicit container `requests` cause unbounded cluster reservations, while overlapping HPA and VPA rules on the same CPU/memory metric create scaling oscillation.
+* **Proposed Control:**
+  * Require `ResourceQuota` and `LimitRange` definitions for new Kubernetes namespaces/projects.
+  * Deny deployments missing explicit `cpu` and `memory` requests.
+  * Flag/deny conflicting `HorizontalPodAutoscaler` and `VerticalPodAutoscaler` definitions targeting the same resource metric on a single workload.
+* **Governance Boundary:** Deterministic CI gate (`ALLOW` / `WARN` / `DENY`); no runtime cluster mutation.
+
+### OPT-008: Telemetry-Safe Rightsizing (`P95/P99` + `THROTTLED` Guard) & Reserved-vs-Used Attribution
+* **Status:** `Planned`
+* **Target Layer:** Unit Economics & Remediation (`examples/ai-k8s-unit-economics/unit_economics_report.py`, `scripts/generate_remediation_pr.py`)
+* **Problem:** Rightsizing based on average utilization breaks workloads during traffic peaks or masks CPU throttling (where low apparent usage is caused by tight CPU caps), while utilization percentages alone fail to drive budget accountability.
+* **Proposed Control:**
+  * Introduce optional telemetry fields (`p95_usage`, `p99_usage`, `cpu_throttled_pct`) into the unit economics contract.
+  * Size recommendations to `P99 + safety buffer` (20% CPU, 25% memory) and emit `HEAL / SCALE_UP` or `NO_RECOMMENDATION` instead of downsizing when `cpu_throttled_pct` exceeds threshold.
+  * Quantify the `Reserved (Requested) vs. Used` gap in monetary terms per `Owner` / `CostCenter`.
+* **Governance Boundary:** Human approval required before any patch is applied; deterministic arithmetic only.
+
+### OPT-009: Zero-Telemetry Sprawl (`ZOMBIE`) Detection in FOCUS Showback
+* **Status:** `Planned`
+* **Target Layer:** FOCUS Showback Engine (`examples/azure-multisite-finops/showback_report.py`)
+* **Problem:** Abandoned projects, unattached volumes, and idle environments continue incurring fixed charges (`EffectiveCost > 0`) despite zero business activity.
+* **Proposed Control:**
+  * Cross-reference FOCUS billing rows (`EffectiveCost > 0`) against business/workload telemetry over consecutive billing periods.
+  * Classify resources with sustained zero activity as `ZOMBIE / SPRAWL` and route an audit summary to the tagged `Owner` for confirmation.
+* **Governance Boundary:** Read-only reporting and owner review workflow; never auto-deletes infrastructure.
