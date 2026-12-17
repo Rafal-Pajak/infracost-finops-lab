@@ -13,8 +13,17 @@ Usage:
 """
 import argparse
 import csv
+import math
+import sys
 from collections import defaultdict
+from decimal import Decimal
 from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from finops_core import dollars_to_cents  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_FOCUS_PATH = BASE_DIR / "sample-ai-k8s-focus-3m.csv"
@@ -46,7 +55,7 @@ TELEMETRY_METRICS = ("ActiveTenants", "ProcessedTransactions", "AiInferences")
 
 
 def to_cents(value):
-    return round(float(value) * 100)
+    return dollars_to_cents(value)
 
 
 def parse_focus(csv_path):
@@ -379,11 +388,19 @@ def main(argv=None):
     return 0 if report["reconciled"] else 1
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
-
-
 TOKEN_TYPES = ("input", "cached_input", "output", "reasoning")
+
+
+def _validate_amount(value, label):
+    """None passes through (missing component); anything else must be a finite, non-negative real."""
+    if value is None:
+        return
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+        raise ValueError(f"{label} must be a number, got {type(value).__name__}: {value!r}")
+    if not (value.is_finite() if isinstance(value, Decimal) else math.isfinite(value)):
+        raise ValueError(f"{label} must be finite, got {value!r}")
+    if value < 0:
+        raise ValueError(f"{label} must not be negative, got {value!r}")
 
 
 def tokenomics_cost_components(input_tokens, cached_input_tokens, output_tokens, reasoning_tokens,
@@ -396,8 +413,9 @@ def tokenomics_cost_components(input_tokens, cached_input_tokens, output_tokens,
     tokens = (input_tokens, cached_input_tokens, output_tokens, reasoning_tokens)
     prices = (input_price_per_token, cached_input_price_per_token,
               output_price_per_token, reasoning_price_per_token)
-    if any(v is not None and v < 0 for v in tokens + prices):
-        raise ValueError("Token counts and prices must not be negative")
+    for label, values in (("token count", tokens), ("price", prices)):
+        for v in values:
+            _validate_amount(v, label)
     return {
         name: None if t is None or p is None else t * p
         for name, t, p in zip(TOKEN_TYPES, tokens, prices)
@@ -415,3 +433,7 @@ def calculate_tokenomics_cost(input_tokens, cached_input_tokens, output_tokens, 
     if any(v is None for v in components.values()):
         return None
     return sum(components.values())
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
