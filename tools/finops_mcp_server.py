@@ -49,5 +49,16 @@ def resource_cost_avoidance_ledger() -> str:
     return ro.cost_avoidance_ledger(REPO_ROOT)
 
 
+
+@mcp.tool()
+def get_remediation_plan(opportunity_id: str) -> str:
+    """Return a read-only RemediationIntent JSON plan for an opportunity (e.g. OPT-001).
+
+    Hard-locks auto_merge=false and requires two Human-in-the-Loop approval gates.
+    Never modifies repository files.
+    """
+    return ro.remediation_plan(REPO_ROOT, opportunity_id)
+
+
 if __name__ == "__main__":
     mcp.run()

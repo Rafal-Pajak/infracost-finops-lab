@@ -113,3 +113,65 @@ def cost_avoidance_ledger(root: Path) -> str:
         out.append("=== docs/cost-avoidance-summary.md ===\n"
                    + read_text_capped(root, "docs/cost-avoidance-summary.md"))
     return "\n\n".join(out)
+
+
+import json
+import sys
+
+
+def remediation_plan(repo_root: Path, opportunity_id: str) -> str:
+    """Build a read-only RemediationIntent JSON for an opportunity ID.
+
+    Reuses ``scripts/generate_remediation_pr.py`` without modifying any files.
+    Enforces a hard ``auto_merge: false`` contract and two Human-in-the-Loop gates.
+    """
+    opp_id = opportunity_id.strip().upper()
+    if not opp_id:
+        raise ValueError("opportunity_id must not be empty")
+
+    scripts_dir = str(repo_root / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+
+    import generate_remediation_pr as grp
+
+    register_path = repo_root / "docs" / "opportunity-register.md"
+    if not register_path.is_file():
+        raise FileNotFoundError(f"Opportunity register not found: {register_path}")
+
+    opportunities = grp.parse_register(register_path.read_text(encoding="utf-8"))
+    opp = grp.find_opportunity(opportunities, opp_id)
+    action = grp.extract_remediation(opp)
+
+    tf_dir = repo_root / "azure"
+    changes = grp.plan_action_changes(tf_dir, action)
+    diff_text = grp.unified_diff(changes, repo_root)
+
+    intent = {
+        "schema": "RemediationIntent/v1",
+        "read_only": True,
+        "auto_merge": False,
+        "opportunity_id": opp_id,
+        "target_branch": f"fix/finops-{opp_id.lower()}",
+        "action": {
+            "resource_types": list(action.resource_types),
+            "attribute_name": action.attribute_name,
+            "old_value": action.old_value,
+            "new_value": action.new_value,
+        },
+        "affected_files": [str(path.relative_to(repo_root)) for path, _, _ in changes],
+        "unified_diff": diff_text,
+        "hitl_gates": [
+            {
+                "gate": 1,
+                "id": "approve_plan_before_pr",
+                "description": "Human must approve this RemediationIntent plan before creating a branch or PR.",
+            },
+            {
+                "gate": 2,
+                "id": "human_approve_merge",
+                "description": "Human must review CI checks and approve merging the PR into main.",
+            },
+        ],
+    }
+    return json.dumps(intent, indent=2)
