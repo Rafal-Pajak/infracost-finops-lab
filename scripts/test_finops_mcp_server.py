@@ -178,7 +178,7 @@ class TestReadOnlyAndIsolation(unittest.TestCase):
         tree = ast.parse((TOOLS / "finops_mcp_server.py").read_text(encoding="utf-8"))
         tools = sorted(n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
                        and any("mcp.tool" in ast.unparse(d) for d in n.decorator_list))
-        self.assertEqual(tools, ["list_repo_files", "read_cost_avoidance_ledger", "read_tagging_policy"])
+        self.assertEqual(tools, ["get_remediation_plan", "list_repo_files", "read_cost_avoidance_ledger", "read_tagging_policy"])
 
     def test_ci_and_gates_do_not_reference_the_mcp_server(self):
         # Import/install needles, not the bare "tools/" directory: codeql.yml legitimately lists
@@ -193,6 +193,28 @@ class TestReadOnlyAndIsolation(unittest.TestCase):
                 text = path.read_text(encoding="utf-8", errors="replace")
                 for n in needles:
                     self.assertNotIn(n, text, f"{path.relative_to(REPO_ROOT)} references {n}")
+
+
+
+    def test_remediation_plan_contract_is_read_only_with_hitl_gates(self):
+        import json
+        import sys
+        if str(TOOLS) not in sys.path:
+            sys.path.insert(0, str(TOOLS))
+        import finops_readonly as ro
+
+        raw = ro.remediation_plan(REPO_ROOT, "OPT-001")
+        intent = json.loads(raw)
+
+        self.assertEqual(intent["schema"], "RemediationIntent/v1")
+        self.assertIs(intent["read_only"], True)
+        self.assertIs(intent["auto_merge"], False)
+        self.assertTrue(intent["target_branch"].startswith("fix/finops-"))
+        self.assertEqual(len(intent["hitl_gates"]), 2)
+        self.assertEqual(
+            [g["id"] for g in intent["hitl_gates"]],
+            ["approve_plan_before_pr", "human_approve_merge"],
+        )
 
 
 if __name__ == "__main__":
