@@ -38,6 +38,8 @@ def extract_opa_value(opa_result):
         value = opa_result
     if not isinstance(value, dict):
         raise OpaResultError("OPA expression value must be an object with 'deny' and 'warn'")
+    if not any(k in value for k in ("allow", "deny", "warn")):
+        raise OpaResultError("OPA result has none of 'allow', 'deny' or 'warn'; refusing to assume ALLOW")
     return value
 
 
