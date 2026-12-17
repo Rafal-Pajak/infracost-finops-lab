@@ -115,8 +115,10 @@ def cost_avoidance_ledger(root: Path) -> str:
     return "\n\n".join(out)
 
 
-import json
+import re
 import sys
+
+_OPP_ID = re.compile(r"OPT-\d{3,6}")
 
 
 def remediation_plan(repo_root: Path, opportunity_id: str) -> str:
@@ -126,8 +128,8 @@ def remediation_plan(repo_root: Path, opportunity_id: str) -> str:
     Enforces a hard ``auto_merge: false`` contract and two Human-in-the-Loop gates.
     """
     opp_id = opportunity_id.strip().upper()
-    if not opp_id:
-        raise ValueError("opportunity_id must not be empty")
+    if not _OPP_ID.fullmatch(opp_id):
+        raise ValueError("opportunity_id must match OPT-<3-6 digits>")
 
     scripts_dir = str(repo_root / "scripts")
     if scripts_dir not in sys.path:
@@ -159,7 +161,7 @@ def remediation_plan(repo_root: Path, opportunity_id: str) -> str:
             "old_value": action.old_value,
             "new_value": action.new_value,
         },
-        "affected_files": [str(path.relative_to(repo_root)) for path, _, _ in changes],
+        "affected_files": [path.relative_to(repo_root).as_posix() for path in sorted(changes)],
         "unified_diff": diff_text,
         "hitl_gates": [
             {

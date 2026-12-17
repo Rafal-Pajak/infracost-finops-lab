@@ -34,7 +34,7 @@ import argparse
 import difflib
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,6 +53,8 @@ ALLOWED_DISK_SKUS = frozenset({
 MANDATORY_TAG_KEYS = ("Environment", "Owner", "CostCenter")
 
 _ROW_ID = re.compile(r"^\*{0,2}(OPT-\d+)\*{0,2}$")
+_ENV_TAG = re.compile(r'\bEnvironment\s*=\s*"([^"]*)"')
+PROD_ENVS = frozenset({"prod", "production", "prd"})
 _RESIZE = re.compile(r"from\s+`([^`]+)`\s+to\s+`([^`]+)`", re.IGNORECASE)
 _ATTR_PATTERNS = {
     "size": re.compile(r'^(\s*size\s*=\s*)"([^"]*)"(\s*(?:#.*)?)$'),
@@ -80,6 +82,7 @@ class RemediationAction:
     kind: str  # "vm_size" | "disk_sku"
     old_value: str
     new_value: str
+    environment: str = field(default=None, compare=False)  # "prod" | "nonprod" | None (not environment-scoped)
 
     @property
     def resource_types(self):
@@ -120,11 +123,27 @@ def parse_register(text):
 
 
 def find_opportunity(opportunities, opportunity_id):
-    for opp in opportunities:
-        if opp.id.upper() == opportunity_id.upper():
-            return opp
+    matches = [o for o in opportunities if o.id.upper() == opportunity_id.upper()]
+    if len(matches) > 1:
+        raise RemediationError(f"Opportunity {opportunity_id} is defined {len(matches)} times in register")
+    if matches:
+        return matches[0]
     known = ", ".join(o.id for o in opportunities) or "none"
     raise RemediationError(f"Opportunity {opportunity_id} not found in register (known: {known})")
+
+
+def infer_environment(opp):
+    """Return "prod", "nonprod" or None from the register scope/description wording."""
+    tokens = re.split(r"[^a-z0-9]+", f"{opp.scope} {opp.description}".lower())
+    nonprod = any(t in ("dev", "test", "staging", "nonprod", "sandbox") for t in tokens) or any(
+        a == "non" and b == "prod" for a, b in zip(tokens, tokens[1:])
+    )
+    prod = any(
+        t in PROD_ENVS and not (i > 0 and tokens[i - 1] == "non") for i, t in enumerate(tokens)
+    )
+    if nonprod and prod:
+        raise RemediationError(f"{opp.id} mentions both prod and non-prod: ambiguous target environment")
+    return "nonprod" if nonprod else "prod" if prod else None
 
 
 def extract_remediation(opp):
@@ -138,13 +157,14 @@ def extract_remediation(opp):
     old, new = match.group(1), match.group(2)
     if old == new:
         raise RemediationError(f"{opp.id}: old and new value are identical ({old})")
+    env = infer_environment(opp)
     if "managed disk" in desc_lower or "disk sku" in desc_lower:
         if old not in ALLOWED_DISK_SKUS or new not in ALLOWED_DISK_SKUS:
             raise RemediationError(
                 f"{opp.id}: unsupported managed disk SKU transition (`{old}` -> `{new}`)"
             )
-        return RemediationAction(kind="disk_sku", old_value=old, new_value=new)
-    return RemediationAction(kind="vm_size", old_value=old, new_value=new)
+        return RemediationAction(kind="disk_sku", old_value=old, new_value=new, environment=env)
+    return RemediationAction(kind="vm_size", old_value=old, new_value=new, environment=env)
 
 
 def extract_resize(opp):
@@ -155,13 +175,42 @@ def extract_resize(opp):
     return action.old_value, action.new_value
 
 
-def rewrite_resource_attribute(text, resource_types, attribute_name, old_value, new_value):
-    """Return (new_text, changed_line_count). Only top-level target attribute lines are touched."""
+def _env_allowed(block_env, environment):
+    """Reject a block whose literal Environment tag contradicts the opportunity's environment.
+
+    Blocks without a literal tag (e.g. ``tags = local.common_tags``) cannot be classified here
+    and are left to the existing review gates.
+    """
+    if environment is None or block_env is None:
+        return True
+    is_prod = block_env.lower() in PROD_ENVS
+    return is_prod if environment == "prod" else not is_prod
+
+
+def rewrite_resource_attribute(text, resource_types, attribute_name, old_value, new_value, environment=None):
+    """Return (new_text, changed_line_count). Only top-level target attribute lines are touched.
+
+    With ``environment`` ("prod"/"nonprod"), a resource block is only rewritten when its literal
+    ``Environment`` tag agrees; blocks with a conflicting or unresolvable tag are left untouched.
+    """
     attr_pattern = _ATTR_PATTERNS[attribute_name]
     out = []
     changed = 0
     in_target = False
     depth = 0
+    block = []  # (original_line, new_line) pairs for the current target block
+    block_changed = 0
+
+    def flush():
+        nonlocal changed
+        block_text = "".join(orig for orig, _ in block)
+        tag = _ENV_TAG.search(block_text)
+        if block_changed and _env_allowed(tag.group(1) if tag else None, environment):
+            out.extend(new for _, new in block)
+            changed += block_changed
+        else:
+            out.extend(orig for orig, _ in block)
+
     for line in text.splitlines(keepends=True):
         body = line.rstrip("\r\n")
         eol = line[len(body):]
@@ -170,18 +219,26 @@ def rewrite_resource_attribute(text, resource_types, attribute_name, old_value, 
             if start and start.group(1) in resource_types:
                 in_target = True
                 depth = 0
+                block = []
+                block_changed = 0
         if in_target:
+            orig = line
             # Only attributes at the resource's top level (depth 1), not nested blocks.
             if depth == 1:
                 m = attr_pattern.match(body)
                 if m and m.group(2) == old_value:
                     body = f'{m.group(1)}"{new_value}"{m.group(3)}'
-                    changed += 1
+                    block_changed += 1
             code = body.split("#", 1)[0]
             depth += code.count("{") - code.count("}")
+            block.append((orig, body + eol))
             if depth <= 0:
                 in_target = False
-        out.append(body + eol)
+                flush()
+        else:
+            out.append(line)
+    if in_target:  # unterminated block at EOF
+        flush()
     return "".join(out), changed
 
 
@@ -222,6 +279,7 @@ def plan_action_changes(tf_dir, action):
             action.attribute_name,
             action.old_value,
             action.new_value,
+            action.environment,
         )
         if count:
             assert_governance_preserved(old_text, new_text, action.attribute_name)
