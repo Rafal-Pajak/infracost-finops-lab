@@ -317,3 +317,39 @@ class TestRegressionEdgeCases(CsvTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTokenomicsCost(unittest.TestCase):
+    P_IN, P_CACHED, P_OUT, P_REASON = 3e-6, 3e-7, 15e-6, 12e-6
+
+    def cost(self, i, c, o, r):
+        return ue.calculate_tokenomics_cost(i, c, o, r, self.P_IN, self.P_CACHED,
+                                            self.P_OUT, self.P_REASON)
+
+    def test_only_input(self):
+        # 1,000,000 x $3/1M = $3.00
+        self.assertAlmostEqual(self.cost(1_000_000, 0, 0, 0), 3.00, places=9)
+
+    def test_cache_hit_lowers_cost(self):
+        # 100k x 3e-6 + 900k x 3e-7 = 0.30 + 0.27 = $0.57 (vs $3.00 with no cache)
+        cached = self.cost(100_000, 900_000, 0, 0)
+        self.assertAlmostEqual(cached, 0.57, places=9)
+        self.assertLess(cached, self.cost(1_000_000, 0, 0, 0))
+
+    def test_reasoning_without_output_uses_own_rate(self):
+        # 1,000 x 3e-6 + 20,000 x 12e-6 = 0.003 + 0.240 = $0.243
+        self.assertAlmostEqual(self.cost(1_000, 0, 0, 20_000), 0.243, places=9)
+
+    def test_missing_data_is_none_not_zero(self):
+        self.assertIsNone(self.cost(1_000, 0, None, 0))
+        self.assertIsNone(ue.calculate_tokenomics_cost(1_000, 0, 0, 0, self.P_IN, self.P_CACHED,
+                                                       None, self.P_REASON))
+        self.assertIsNot(self.cost(None, None, None, None), 0.0)
+        parts = ue.tokenomics_cost_components(1_000, 0, None, 0, self.P_IN, self.P_CACHED,
+                                              self.P_OUT, self.P_REASON)
+        self.assertIsNone(parts["output"])
+        self.assertAlmostEqual(parts["input"], 0.003, places=9)
+
+    def test_negative_input_rejected(self):
+        with self.assertRaises(ValueError):
+            self.cost(-1, 0, 0, 0)

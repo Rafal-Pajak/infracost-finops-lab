@@ -381,3 +381,37 @@ def main(argv=None):
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+TOKEN_TYPES = ("input", "cached_input", "output", "reasoning")
+
+
+def tokenomics_cost_components(input_tokens, cached_input_tokens, output_tokens, reasoning_tokens,
+                               input_price_per_token, cached_input_price_per_token,
+                               output_price_per_token, reasoning_price_per_token):
+    """Cost per token type in dollars: tokens x price. A missing token count or price gives None.
+
+    A gap is never replaced with 0, so it cannot look like free usage.
+    """
+    tokens = (input_tokens, cached_input_tokens, output_tokens, reasoning_tokens)
+    prices = (input_price_per_token, cached_input_price_per_token,
+              output_price_per_token, reasoning_price_per_token)
+    if any(v is not None and v < 0 for v in tokens + prices):
+        raise ValueError("Token counts and prices must not be negative")
+    return {
+        name: None if t is None or p is None else t * p
+        for name, t, p in zip(TOKEN_TYPES, tokens, prices)
+    }
+
+
+def calculate_tokenomics_cost(input_tokens, cached_input_tokens, output_tokens, reasoning_tokens,
+                              input_price_per_token, cached_input_price_per_token,
+                              output_price_per_token, reasoning_price_per_token):
+    """AI Cost = sum(token type x price per token type). None if any component is None."""
+    components = tokenomics_cost_components(
+        input_tokens, cached_input_tokens, output_tokens, reasoning_tokens,
+        input_price_per_token, cached_input_price_per_token,
+        output_price_per_token, reasoning_price_per_token)
+    if any(v is None for v in components.values()):
+        return None
+    return sum(components.values())
