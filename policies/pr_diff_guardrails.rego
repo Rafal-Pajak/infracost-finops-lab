@@ -124,7 +124,21 @@ warn contains msg if {
 	)
 }
 
-# Rule 5: Logical gate for CI/CD
+# Rule 0: Required fields must be present and well-typed; otherwise the verdict cannot be trusted.
+# (A wrong currency value is reported by Rule 1, so it is not "malformed" here.)
+required_input_valid if {
+	is_string(input.currency)
+	is_number(input.delta_monthly)
+	is_number(input.incomplete_resources)
+}
+
+deny contains msg if {
+	not required_input_valid
+	msg := "FINOPS DIFF GUARDRAIL: Input is empty or malformed (requires string currency, numeric delta_monthly and incomplete_resources); failing closed."
+}
+
+# Rule 5: Logical gate for CI/CD (fails closed on empty or invalid input)
 allow if {
+	required_input_valid
 	count(deny) == 0
 }

@@ -46,14 +46,26 @@ warn_rds_extended_support contains msg if {
     msg := sprintf("[FINOPS-LIFECYCLE-02] RDS instance '%s' runs PostgreSQL %s, which incurs AWS Extended Support surcharges and violates DORA currency baselines. Upgrade to PostgreSQL 16+.", [rc.address, version])
 }
 
-# 5. FinOps for AI: Enforce Prompt Caching & budget tier tags on Bedrock / Azure OpenAI deployments
+# 5. FinOps for AI: Enforce Prompt Caching & budget tier tags on Bedrock / Azure OpenAI deployments.
+# Each tag is independently required and must be a non-empty string.
+ai_resource_types := {"aws_bedrock_guardrail", "aws_bedrockagent_agent", "azurerm_cognitive_deployment"}
+
+required_ai_tags := ["ai-budget-tier", "ai-caching-enabled"]
+
+_tag_present(tags, key) if {
+	is_object(tags)
+	value := tags[key]
+	is_string(value)
+	trim_space(value) != ""
+}
+
 deny_ai_without_guardrails contains msg if {
-    some rc in input.resource_changes
-    rc.type in ["aws_bedrock_guardrail", "aws_bedrockagent_agent", "azurerm_cognitive_deployment"]
+	some rc in input.resource_changes
+	rc.type in ai_resource_types
 
-    tags := object.get(rc.change.after, "tags", {})
-    not object.get(tags, "ai-caching-enabled", false)
-    not object.get(tags, "ai-budget-tier", false)
+	tags := object.get(rc.change.after, "tags", {})
+	missing := [key | some key in required_ai_tags; not _tag_present(tags, key)]
+	count(missing) > 0
 
-    msg := sprintf("[FINOPS-AI-01] AI resource '%s' is missing required 'ai-budget-tier' and 'ai-caching-enabled' tags to prevent unthrottled Input/Reasoning token spend.", [rc.address])
+	msg := sprintf("[FINOPS-AI-01] AI resource '%s' is missing required non-empty tag(s) %v to prevent unthrottled Input/Reasoning token spend.", [rc.address, missing])
 }
