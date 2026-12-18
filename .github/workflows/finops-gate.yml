@@ -60,6 +60,10 @@ jobs:
           rm -f /tmp/opa_linux_amd64_static.sha256
           opa test policies/ -v
 
+      - name: Run Independent Audit Regression Probes
+        # Regression gate: no continue-on-error. Not matched by scripts/run_tests.py (test_*.py).
+        run: python3 tests/audit/finops_audit_probes.py -v
+
       - name: Run Infracost Baseline vs. Proposed Diff & OPA Guardrails
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

@@ -31,6 +31,7 @@ Usage:
 Exit codes: 0 success (including "nothing to change"), 1 not automatable or unsafe, 2 bad input.
 """
 import argparse
+import dataclasses
 import difflib
 import re
 import sys
@@ -68,6 +69,34 @@ class RemediationError(Exception):
     """Raised when a remediation cannot be generated safely."""
 
 
+class AmbiguousTargetError(RemediationError):
+    """Several resources match and no explicit Terraform address was given (AMBIGUOUS_TARGET)."""
+
+
+_COMMON_TAGS = re.compile(r"\bcommon_tags\s*=\s*\{([^{}]*)\}")
+_COMMON_TAGS_REF = re.compile(r"\btags\s*=\s*(?:merge\(\s*)?local\.common_tags\b")
+
+
+def resolve_common_environment(tf_dir):
+    """Return the single Environment literal in ``local.common_tags`` or None if unprovable."""
+    found = set()
+    for path in sorted(Path(tf_dir).glob("*.tf")):
+        for body in _COMMON_TAGS.findall(path.read_text(encoding="utf-8")):
+            m = _ENV_TAG.search(body)
+            found.add(m.group(1).strip().lower() if m else None)
+    return found.pop() if len(found) == 1 else None
+
+
+def _block_environment(block_text, common_env):
+    """Literal Environment tag, else local.common_tags' value, else None (cannot be proven)."""
+    tag = _ENV_TAG.search(block_text)
+    if tag:
+        return tag.group(1).strip().lower()
+    if _COMMON_TAGS_REF.search(block_text):
+        return common_env
+    return None
+
+
 @dataclass(frozen=True)
 class Opportunity:
     id: str
@@ -82,7 +111,8 @@ class RemediationAction:
     kind: str  # "vm_size" | "disk_sku"
     old_value: str
     new_value: str
-    environment: str = field(default=None, compare=False)  # "prod" | "nonprod" | None (not environment-scoped)
+    environment: str = field(default=None, compare=False)  # "prod" | "nonprod" | None (unknown => blocked)
+    target_address: str = field(default=None, compare=False)  # explicit "<type>.<name>"; None = must be unique
 
     @property
     def resource_types(self):
@@ -176,22 +206,23 @@ def extract_resize(opp):
 
 
 def _env_allowed(block_env, environment):
-    """Reject a block whose literal Environment tag contradicts the opportunity's environment.
-
-    Blocks without a literal tag (e.g. ``tags = local.common_tags``) cannot be classified here
-    and are left to the existing review gates.
-    """
+    """True only when the block's resolved Environment proves it matches the opportunity's."""
     if environment is None or block_env is None:
-        return True
+        return False
     is_prod = block_env.lower() in PROD_ENVS
     return is_prod if environment == "prod" else not is_prod
 
 
-def rewrite_resource_attribute(text, resource_types, attribute_name, old_value, new_value, environment=None):
+def rewrite_resource_attribute(text, resource_types, attribute_name, old_value, new_value,
+                               environment=None, common_env=None, target_address=None, matched=None):
     """Return (new_text, changed_line_count). Only top-level target attribute lines are touched.
 
-    With ``environment`` ("prod"/"nonprod"), a resource block is only rewritten when its literal
-    ``Environment`` tag agrees; blocks with a conflicting or unresolvable tag are left untouched.
+    Without ``environment`` no environment check is made (low-level use only; the planner
+    always passes one). With ``environment`` ("prod"/"nonprod") a block is rewritten only when
+    its Environment (literal tag or ``local.common_tags`` via ``common_env``) agrees. A block
+    that would change but whose environment cannot be resolved raises RemediationError; one
+    that resolves to the other environment is left untouched. ``target_address`` restricts the
+    rewrite to that ``<type>.<name>``. Addresses of rewritten blocks are appended to ``matched``.
     """
     attr_pattern = _ATTR_PATTERNS[attribute_name]
     out = []
@@ -200,12 +231,22 @@ def rewrite_resource_attribute(text, resource_types, attribute_name, old_value, 
     depth = 0
     block = []  # (original_line, new_line) pairs for the current target block
     block_changed = 0
+    address = None
 
     def flush():
         nonlocal changed
         block_text = "".join(orig for orig, _ in block)
-        tag = _ENV_TAG.search(block_text)
-        if block_changed and _env_allowed(tag.group(1) if tag else None, environment):
+        eligible = bool(block_changed) and (target_address is None or address == target_address)
+        if eligible and environment is not None:
+            block_env = _block_environment(block_text, common_env)
+            if block_env is None:
+                raise RemediationError(
+                    f"BLOCKED: cannot prove the environment of {address}; refusing executable patch"
+                )
+            eligible = _env_allowed(block_env, environment)
+        if eligible:
+            if matched is not None:
+                matched.append(address)
             out.extend(new for _, new in block)
             changed += block_changed
         else:
@@ -218,6 +259,7 @@ def rewrite_resource_attribute(text, resource_types, attribute_name, old_value, 
             start = _RESOURCE_START.match(body)
             if start and start.group(1) in resource_types:
                 in_target = True
+                address = f"{start.group(1)}.{start.group(2)}"
                 depth = 0
                 block = []
                 block_changed = 0
@@ -270,7 +312,13 @@ def assert_governance_preserved(old_text, new_text, attribute_name="size"):
 
 def plan_action_changes(tf_dir, action):
     """Return {path: (old_text, new_text)} for every .tf file matching the remediation action."""
+    if action.environment is None:
+        raise RemediationError(
+            "BLOCKED: target environment is missing or unrecognized; refusing executable patch"
+        )
+    common_env = resolve_common_environment(tf_dir)
     changes = {}
+    matched = []
     for path in sorted(Path(tf_dir).glob("*.tf")):
         old_text = path.read_text(encoding="utf-8")
         new_text, count = rewrite_resource_attribute(
@@ -280,16 +328,26 @@ def plan_action_changes(tf_dir, action):
             action.old_value,
             action.new_value,
             action.environment,
+            common_env,
+            action.target_address,
+            matched,
         )
         if count:
             assert_governance_preserved(old_text, new_text, action.attribute_name)
             changes[path] = (old_text, new_text)
+    if len(matched) > 1:
+        raise AmbiguousTargetError(
+            f"AMBIGUOUS_TARGET: {len(matched)} {action.environment} resources use `{action.old_value}` "
+            f"({', '.join(sorted(matched))}); pass an explicit --target-address"
+        )
     return changes
 
 
-def plan_changes(tf_dir, old_size, new_size):
-    """Return {path: (old_text, new_text)} for every .tf file that needs VM size changing."""
-    return plan_action_changes(tf_dir, RemediationAction("vm_size", old_size, new_size))
+def plan_changes(tf_dir, old_size, new_size, environment=None, target_address=None):
+    """Return {path: (old_text, new_text)} for the VM size change (environment required)."""
+    return plan_action_changes(
+        tf_dir, RemediationAction("vm_size", old_size, new_size, environment, target_address)
+    )
 
 
 def unified_diff(changes, base):
@@ -318,6 +376,7 @@ def build_parser():
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Print the unified diff, write nothing (default)")
     mode.add_argument("--apply", action="store_true", help="Write the change to the .tf files")
+    p.add_argument("--target-address", help="Explicit Terraform address <type>.<name>; required if several resources match")
     p.add_argument("--output-patch", type=Path, help="Also write the unified diff to this file")
     return p
 
@@ -336,6 +395,8 @@ def main(argv=None):
     try:
         opp = find_opportunity(parse_register(args.register.read_text(encoding="utf-8")), args.opportunity_id)
         action = extract_remediation(opp)
+        if args.target_address:
+            action = dataclasses.replace(action, target_address=args.target_address)
         changes = plan_action_changes(args.tf_dir, action)
     except RemediationError as exc:
         print(f"error: {exc}", file=sys.stderr)
