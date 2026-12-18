@@ -1,0 +1,25 @@
+{
+  "schema": "TokenPricing/v1",
+  "currency": "USD",
+  "unit": "per_token",
+  "source": "Lab sample rates derived from the sample FOCUS export; not verified against a vendor price list or invoice.",
+  "tariffs": [
+    {
+      "version": "2026-q4-lab-1",
+      "effective_from": "2026-10-01",
+      "effective_to": null,
+      "models": [
+        {
+          "provider": "AWS",
+          "model": "claude-haiku-class",
+          "prices": {"input": "0.0000008", "cached_input": "0.00000008", "output": "0.000004", "reasoning": "0.000004"}
+        },
+        {
+          "provider": "Azure",
+          "model": "gpt-4.1-mini-assistant",
+          "prices": {"input": "0.000002", "cached_input": "0.0000005", "output": "0.000008", "reasoning": "0.000008"}
+        }
+      ]
+    }
+  ]
+}

@@ -229,6 +229,11 @@ class Money(unittest.TestCase):
         with self.assertRaises(ValueError):
             ue.calculate_tokenomics_cost(1, 0, 0, 0, float("nan"), 0, 0, 0)
 
+    def test_fractional_token_count_rejected(self):
+        for bad in (1.5, True, -1, float("nan"), float("inf")):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                ue.calculate_tokenomics_cost(bad, 0, 0, 0, 1e-6, 1e-6, 1e-6, 1e-6)
+
     def test_missing_component_propagates(self):
         self.assertIsNone(ue.calculate_tokenomics_cost(1, None, 2, 0, 1, 1, 1, 1))
 

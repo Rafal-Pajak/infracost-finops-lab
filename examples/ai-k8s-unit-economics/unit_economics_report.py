@@ -13,10 +13,12 @@ Usage:
 """
 import argparse
 import csv
+import json
 import math
+import re
 import sys
 from collections import defaultdict
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -29,6 +31,9 @@ BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_FOCUS_PATH = BASE_DIR / "sample-ai-k8s-focus-3m.csv"
 DEFAULT_TELEMETRY_PATH = BASE_DIR / "business-telemetry-3m.csv"
 DEFAULT_MD_PATH = BASE_DIR / "unit-economics-summary.md"
+DEFAULT_TOKEN_USAGE_PATH = BASE_DIR / "token-usage-3m.csv"
+DEFAULT_TOKEN_PRICING_PATH = BASE_DIR / "token-pricing.json"
+_AUTO = object()  # "use the default token files if they apply"
 
 SHARED_POOL_ID = "SHARED-CONTROL-PLANE"
 NON_DOMAIN_IDS = frozenset({"", SHARED_POOL_ID})  # Never a product domain
@@ -70,6 +75,7 @@ def parse_focus(csv_path):
                 "domain": raw["ProductDomain"].strip(),
                 "service": raw["ServiceName"],
                 "resource": raw["ResourceId"],
+                "provider": raw.get("ProviderName", "").strip(),
                 "effective": to_cents(raw["EffectiveCost"]),
                 "billed": to_cents(raw["BilledCost"]),
                 "quantity": float(raw["ConsumedQuantity"] or 0),
@@ -157,8 +163,18 @@ def unit_costs(total_cents, ai_cents, tokens_k, telemetry):
     }
 
 
-def build_report(focus_path=DEFAULT_FOCUS_PATH, telemetry_path=DEFAULT_TELEMETRY_PATH):
+def build_report(focus_path=DEFAULT_FOCUS_PATH, telemetry_path=DEFAULT_TELEMETRY_PATH,
+                 token_usage_path=_AUTO, token_pricing_path=_AUTO):
+    """Build the report. Token files default to the lab samples only for the sample FOCUS export;
+    pass ``None`` (or omit them for a custom export) to run without tokenomics."""
     records = parse_focus(focus_path)
+    use_default_tokens = Path(focus_path) == DEFAULT_FOCUS_PATH
+    if token_usage_path is _AUTO:
+        token_usage_path = DEFAULT_TOKEN_USAGE_PATH if use_default_tokens and DEFAULT_TOKEN_USAGE_PATH.is_file() else None
+    if token_pricing_path is _AUTO:
+        token_pricing_path = DEFAULT_TOKEN_PRICING_PATH if use_default_tokens and DEFAULT_TOKEN_PRICING_PATH.is_file() else None
+    if (token_usage_path is None) != (token_pricing_path is None):
+        raise ValueError("token usage and token pricing must be supplied together")
     if not records:
         raise ValueError(f"No Usage rows found in {focus_path}")
     telemetry = parse_telemetry(telemetry_path)
@@ -246,7 +262,241 @@ def build_report(focus_path=DEFAULT_FOCUS_PATH, telemetry_path=DEFAULT_TELEMETRY
         "transitions": transitions,
         "reconciled": all(by_month[m]["reconciled"] for m in months),
         "y_max": (int(max_total / 100 // Y_AXIS_STEP_COST) + 1) * Y_AXIS_STEP_COST,
+        "tokenomics": None if token_usage_path is None else build_tokenomics(
+            records, token_usage_path, token_pricing_path),
     }
+
+
+# --------------------------------------------------------------------------------------------
+# Tokenomics: modelled token cost shown NEXT TO the FOCUS EffectiveCost. Never added to showback.
+# --------------------------------------------------------------------------------------------
+TOKEN_TYPES = ("input", "cached_input", "output", "reasoning")
+_COUNT_CELL = re.compile(r"[0-9]+")
+
+ST_OK = "OK"
+ST_INCOMPLETE = "INCOMPLETE_TOKEN_DATA"
+ST_TARIFF = "TARIFF_MISMATCH"
+ST_NO_FOCUS = "NO_FOCUS_COST"
+ST_NO_USAGE = "NO_TOKEN_USAGE"
+
+
+def validate_token_count(value, label="token count"):
+    """None (missing measurement) passes; otherwise a raw non-negative ``int`` is required.
+
+    Rejects floats (1.5 and also 2.0), booleans, Decimals, strings, negatives, NaN and +/-inf.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{label} must be a raw integer, got {type(value).__name__}: {value!r}")
+    if value < 0:
+        raise ValueError(f"{label} must not be negative, got {value!r}")
+    return value
+
+
+def _parse_count_cell(cell, label):
+    """CSV cell -> None (blank = not measured), or int. '0' is a confirmed zero."""
+    text = (cell or "").strip()
+    if text == "":
+        return None
+    if not _COUNT_CELL.fullmatch(text):
+        raise ValueError(f"{label} must be a non-negative integer, got {cell!r}")
+    return int(text)
+
+
+def _price_decimal(value, label):
+    if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):
+        raise ValueError(f"{label} must be a decimal string, got {type(value).__name__}: {value!r}")
+    try:
+        price = Decimal(str(value).strip())
+    except InvalidOperation as exc:
+        raise ValueError(f"{label} is not a decimal number: {value!r}") from exc
+    if not price.is_finite() or price < 0:
+        raise ValueError(f"{label} must be finite and non-negative, got {value!r}")
+    return price
+
+
+def parse_token_usage(csv_path):
+    """Return {(month, domain, application, provider, model): {token_type: int | None}}."""
+    required = {"BillingPeriodStart", "ProviderName", "ProductDomain", "Application", "Model", *TOKEN_TYPES}
+    usage = {}
+    with open(csv_path, mode="r", encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        missing = required - set(reader.fieldnames or ())
+        if missing:
+            raise ValueError(f"{Path(csv_path).name} is missing column(s): {', '.join(sorted(missing))}")
+        for line, raw in enumerate(reader, start=2):
+            key = (raw["BillingPeriodStart"][:7], raw["ProductDomain"].strip(), raw["Application"].strip(),
+                   raw["ProviderName"].strip(), raw["Model"].strip())
+            if not all(key):
+                raise ValueError(f"{Path(csv_path).name} line {line}: period, domain, application, provider and model are required")
+            if key in usage:
+                raise ValueError(f"{Path(csv_path).name} line {line}: duplicate usage row for {key}")
+            usage[key] = {t: _parse_count_cell(raw[t], f"{Path(csv_path).name} line {line} {t}")
+                          for t in TOKEN_TYPES}
+    return usage
+
+
+def parse_token_pricing(json_path):
+    """Return tariffs: [{version, effective_from, effective_to, models: {(provider, model): {type: Decimal}}}]."""
+    data = json.loads(Path(json_path).read_text(encoding="utf-8"), parse_float=Decimal)
+    if not isinstance(data, dict) or data.get("schema") != "TokenPricing/v1" or data.get("currency") != "USD" \
+            or data.get("unit") != "per_token" or not isinstance(data.get("tariffs"), list) or not data["tariffs"]:
+        raise ValueError("token pricing must be TokenPricing/v1, currency USD, unit per_token, with tariffs")
+    tariffs, seen = [], set()
+    for t in data["tariffs"]:
+        version = t.get("version")
+        if not isinstance(version, str) or not version or version in seen:
+            raise ValueError(f"tariff version must be a unique non-empty string: {version!r}")
+        seen.add(version)
+        start = t.get("effective_from")
+        end = t.get("effective_to")
+        if not isinstance(start, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", start) \
+                or (end is not None and not (isinstance(end, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", end))):
+            raise ValueError(f"tariff {version}: effective_from/effective_to must be YYYY-MM-DD (to may be null)")
+        models = {}
+        for m in t.get("models", []):
+            prices = m.get("prices", {})
+            if set(prices) != set(TOKEN_TYPES):
+                raise ValueError(f"tariff {version} {m.get('model')}: prices must define exactly {TOKEN_TYPES}")
+            models[(m["provider"], m["model"])] = {
+                k: _price_decimal(v, f"tariff {version} {m['model']} {k}") for k, v in prices.items()}
+        tariffs.append({"version": version, "effective_from": start, "effective_to": end, "models": models})
+    return tariffs
+
+
+def select_tariff(tariffs, month):
+    """Tariff whose [effective_from, effective_to] covers the month's first day, else None."""
+    day = f"{month}-01"
+    hits = [t for t in tariffs if t["effective_from"] <= day and (t["effective_to"] is None or day <= t["effective_to"])]
+    if len(hits) > 1:
+        raise ValueError(f"overlapping tariffs for {month}: {[t['version'] for t in hits]}")
+    return hits[0] if hits else None
+
+
+def model_token_cost(counts, prices):
+    """Return ({type: Decimal dollars}, total Decimal dollars | None, total cents | None).
+
+    Counts are validated raw ints; prices are Decimal per token, multiplied as Decimal. If any
+    count is None (not measured) there is no total and no cents; 0 is a confirmed zero.
+    """
+    parts = {}
+    for t in TOKEN_TYPES:
+        count = validate_token_count(counts.get(t), f"{t} tokens")
+        parts[t] = None if count is None else Decimal(count) * prices[t]
+    if any(v is None for v in parts.values()):
+        return parts, None, None
+    total = sum(parts.values(), Decimal(0))
+    return parts, total, to_cents(total)
+
+
+def _ratio(num, den):
+    return None if den in (None, 0) else float(Decimal(num) / Decimal(den))
+
+
+def build_tokenomics(records, token_usage_path, token_pricing_path):
+    """Reconcile modelled token cost with FOCUS EffectiveCost per (period, domain, application, provider, model).
+
+    variance = effective_cost - modelled_cost (cents). Modelled values are a memo column: they are
+    not part of ``by_month`` totals, so showback is never double counted.
+    """
+    usage = parse_token_usage(token_usage_path)
+    tariffs = parse_token_pricing(token_pricing_path)
+
+    focus = defaultdict(int)  # (month, domain, provider, model) -> effective cents of 1k_tokens rows
+    for r in records:
+        if r["unit"] != TOKEN_UNIT or r["domain"].upper() in NON_DOMAIN_IDS:
+            continue
+        parts = r["resource"].split("/")
+        model = parts[1] if len(parts) >= 3 else ""
+        focus[(r["month"], r["domain"], r["provider"], model)] += r["effective"]
+
+    rows, matched_focus = [], set()
+    for (month, domain, app, provider, model), counts in sorted(usage.items()):
+        fkey = (month, domain, provider, model)
+        effective = focus.get(fkey)
+        matched_focus.add(fkey)
+        tariff = select_tariff(tariffs, month)
+        prices = tariff["models"].get((provider, model)) if tariff else None
+        row = {"month": month, "domain": domain, "application": app, "provider": provider, "model": model,
+               "tariff_version": tariff["version"] if tariff else None, "tokens": dict(counts),
+               "modelled_cents": None, "effective_cents": effective, "variance_cents": None,
+               "cached_input_ratio": None, "reasoning_cost_pct": None}
+        for t, c in counts.items():
+            validate_token_count(c, f"{t} tokens")
+        if prices is None:
+            row["status"] = ST_TARIFF
+        else:
+            parts, total, cents = model_token_cost(counts, prices)
+            if total is None:
+                row["status"] = ST_INCOMPLETE
+            else:
+                row["modelled_cents"] = cents
+                row["cached_input_ratio"] = _ratio(counts["cached_input"], counts["input"] + counts["cached_input"])
+                row["reasoning_cost_pct"] = _ratio(parts["reasoning"], total)
+                if effective is None:
+                    row["status"] = ST_NO_FOCUS
+                else:
+                    row["status"] = ST_OK
+                    row["variance_cents"] = effective - cents
+        rows.append(row)
+    for (month, domain, provider, model), effective in sorted(focus.items()):
+        if (month, domain, provider, model) not in matched_focus:
+            rows.append({"month": month, "domain": domain, "application": None, "provider": provider,
+                         "model": model, "tariff_version": None, "tokens": {}, "modelled_cents": None,
+                         "effective_cents": effective, "variance_cents": None, "cached_input_ratio": None,
+                         "reasoning_cost_pct": None, "status": ST_NO_USAGE})
+    rows.sort(key=lambda r: (r["month"], r["domain"], r["application"] or "", r["provider"], r["model"]))
+    return {
+        "usage_source": Path(token_usage_path).name,
+        "pricing_source": Path(token_pricing_path).name,
+        "tariff_versions": [t["version"] for t in tariffs],
+        "rows": rows,
+    }
+
+
+TOKENOMICS_CSV_COLUMNS = ("month", "domain", "application", "provider", "model", "tariff_version", "status",
+                          "modelled_cents", "effective_cents", "variance_cents",
+                          "cached_input_ratio", "reasoning_cost_pct")
+
+
+def write_tokenomics_csv(report, path):
+    """Separate tokenomics artifact. Empty cell = not available (never a fabricated 0)."""
+    token = report.get("tokenomics")
+    if token is None:
+        raise ValueError("no tokenomics data in this report (token files not supplied)")
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(TOKENOMICS_CSV_COLUMNS)
+        for r in token["rows"]:
+            writer.writerow(["" if r[c] is None else (f"{r[c]:.6f}" if isinstance(r[c], float) else r[c])
+                             for c in TOKENOMICS_CSV_COLUMNS])
+
+
+def render_tokenomics_markdown(token):
+    lines = ["", "## Token Cost Model vs. FOCUS EffectiveCost", "",
+             f"Modelled from raw token counts (`{token['usage_source']}`) x per-token Decimal rates "
+             f"(`{token['pricing_source']}`, tariff {', '.join(token['tariff_versions'])}); sample data, not invoice-verified. "
+             "**Memo only: modelled cost is shown beside FOCUS and is never added to showback or totals.** "
+             "Variance = FOCUS EffectiveCost - modelled cost. A model with any unmeasured token type has no total and no variance.",
+             "", "| Month | Domain | Application | Provider / Model | Tariff | Modelled | FOCUS effective | Variance | Cached input | Reasoning cost | Status |",
+             "| :--- | :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |"]
+
+    def money(c):
+        return "n/a" if c is None else usd(c)
+
+    def signed(c):
+        return "n/a" if c is None else f"{'-' if c < 0 else '+'}${abs(c) / 100:,.2f}"
+
+    def pct(v):
+        return "n/a" if v is None else f"{v * 100:.1f}%"
+
+    for r in token["rows"]:
+        lines.append(f"| `{r['month']}` | `{r['domain']}` | {r['application'] or 'n/a'} | {r['provider']} / `{r['model']}` | "
+                     f"{r['tariff_version'] or 'n/a'} | {money(r['modelled_cents'])} | {money(r['effective_cents'])} | "
+                     f"{signed(r['variance_cents'])} | {pct(r['cached_input_ratio'])} | {pct(r['reasoning_cost_pct'])} | "
+                     f"`{r['status']}` |")
+    return lines
 
 
 def usd(cents):
@@ -371,6 +621,8 @@ def render_markdown(report):
         lines.append(f"| `{d}` | {usd(r['dedicated'])} | {usd(r['allocated'])} | **{usd(r['total'])}** |")
     lines += ["", "## Reconciliation", ""]
     lines += [f"- {line}" for line in reconciliation_lines(report)]
+    if report.get("tokenomics"):
+        lines += render_tokenomics_markdown(report["tokenomics"])
     return "\n".join(lines) + "\n"
 
 
@@ -379,16 +631,24 @@ def main(argv=None):
     parser.add_argument("--focus", type=Path, default=DEFAULT_FOCUS_PATH, help="FOCUS 1.0 CSV export")
     parser.add_argument("--telemetry", type=Path, default=DEFAULT_TELEMETRY_PATH, help="Business telemetry CSV")
     parser.add_argument("--output", type=Path, default=DEFAULT_MD_PATH, help="Markdown report path")
+    parser.add_argument("--token-usage", type=Path, help="Token usage CSV (default: sample file for the sample export)")
+    parser.add_argument("--token-pricing", type=Path, help="Token pricing JSON (default: sample file for the sample export)")
+    parser.add_argument("--no-tokenomics", action="store_true", help="Skip the token cost model")
+    parser.add_argument("--tokenomics-csv", type=Path, help="Also write the tokenomics reconciliation as a CSV")
     args = parser.parse_args(argv)
 
-    report = build_report(args.focus, args.telemetry)
+    if args.no_tokenomics:
+        usage, pricing = None, None
+    else:
+        usage = args.token_usage if args.token_usage else _AUTO
+        pricing = args.token_pricing if args.token_pricing else _AUTO
+    report = build_report(args.focus, args.telemetry, usage, pricing)
+    if args.tokenomics_csv:
+        write_tokenomics_csv(report, args.tokenomics_csv)
     print_terminal(report)
     args.output.write_text(render_markdown(report), encoding="utf-8")
     print(f"\n[OK] Updated unit economics report: {args.output}")
     return 0 if report["reconciled"] else 1
-
-
-TOKEN_TYPES = ("input", "cached_input", "output", "reasoning")
 
 
 def _validate_amount(value, label):
@@ -406,18 +666,22 @@ def _validate_amount(value, label):
 def tokenomics_cost_components(input_tokens, cached_input_tokens, output_tokens, reasoning_tokens,
                                input_price_per_token, cached_input_price_per_token,
                                output_price_per_token, reasoning_price_per_token):
-    """Cost per token type in dollars: tokens x price. A missing token count or price gives None.
+    """Cost per token type in dollars (float, legacy API): raw int tokens x Decimal(price).
+
+    Token counts must be non-negative ``int`` (or None). A missing token count or price gives None.
 
     A gap is never replaced with 0, so it cannot look like free usage.
     """
     tokens = (input_tokens, cached_input_tokens, output_tokens, reasoning_tokens)
     prices = (input_price_per_token, cached_input_price_per_token,
               output_price_per_token, reasoning_price_per_token)
-    for label, values in (("token count", tokens), ("price", prices)):
-        for v in values:
-            _validate_amount(v, label)
+    for v in tokens:
+        validate_token_count(v, "token count")
+    for v in prices:
+        _validate_amount(v, "price")
+    # Decimal(str(price)) keeps 3e-06 as 0.000003; the product is exact. Floats only at the legacy edge.
     return {
-        name: None if t is None or p is None else t * p
+        name: None if t is None or p is None else float(Decimal(t) * Decimal(str(p)))
         for name, t, p in zip(TOKEN_TYPES, tokens, prices)
     }
 
@@ -425,7 +689,7 @@ def tokenomics_cost_components(input_tokens, cached_input_tokens, output_tokens,
 def calculate_tokenomics_cost(input_tokens, cached_input_tokens, output_tokens, reasoning_tokens,
                               input_price_per_token, cached_input_price_per_token,
                               output_price_per_token, reasoning_price_per_token):
-    """AI Cost = sum(token type x price per token type). None if any component is None."""
+    """AI Cost = sum(token type x price per token type) in dollars. None if any component is None."""
     components = tokenomics_cost_components(
         input_tokens, cached_input_tokens, output_tokens, reasoning_tokens,
         input_price_per_token, cached_input_price_per_token,

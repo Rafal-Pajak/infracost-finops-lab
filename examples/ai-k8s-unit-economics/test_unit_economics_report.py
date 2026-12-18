@@ -1,6 +1,8 @@
 import csv
+import json
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 import unit_economics_report as ue
@@ -315,9 +317,6 @@ class TestRegressionEdgeCases(CsvTestCase):
         self.assertEqual(report["transitions"][0]["label"], ue.LABEL_NO_DATA)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestTokenomicsCost(unittest.TestCase):
     P_IN, P_CACHED, P_OUT, P_REASON = 3e-6, 3e-7, 15e-6, 12e-6
@@ -353,3 +352,230 @@ class TestTokenomicsCost(unittest.TestCase):
     def test_negative_input_rejected(self):
         with self.assertRaises(ValueError):
             self.cost(-1, 0, 0, 0)
+
+
+class TestTokenCountValidation(unittest.TestCase):
+    def test_rejects_non_integer_negative_and_non_finite_counts(self):
+        for bad in (1.5, 2.0, True, False, -1, float("nan"), float("inf"), float("-inf"),
+                    Decimal("1"), "1", [1]):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                ue.validate_token_count(bad)
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                ue.calculate_tokenomics_cost(bad, 0, 0, 0, 1e-6, 1e-6, 1e-6, 1e-6)
+
+    def test_none_and_zero_are_kept_distinct(self):
+        self.assertIsNone(ue.validate_token_count(None))
+        self.assertEqual(ue.validate_token_count(0), 0)
+        self.assertIsNotNone(ue.calculate_tokenomics_cost(0, 0, 0, 0, 1e-6, 1e-6, 1e-6, 1e-6))
+        self.assertIsNone(ue.calculate_tokenomics_cost(0, 0, 0, None, 1e-6, 1e-6, 1e-6, 1e-6))
+
+    def test_legacy_float_prices_do_not_accumulate_binary_error(self):
+        # 3 tokens x 0.1 would be 0.30000000000000004 with float multiplication of sums
+        self.assertEqual(ue.calculate_tokenomics_cost(3, 0, 0, 0, 0.1, 0, 0, 0), 0.3)
+
+    def test_csv_cells_reject_bad_counts(self):
+        for bad in ("1.5", "-1", "nan", "inf", "true", "1e3", "1,000"):
+            with self.assertRaises(ValueError, msg=bad):
+                ue._parse_count_cell(bad, "x")
+        self.assertIsNone(ue._parse_count_cell("", "x"))
+        self.assertEqual(ue._parse_count_cell("0", "x"), 0)
+
+
+class TokenomicsCase(CsvTestCase):
+    USAGE_HEADER = ["BillingPeriodStart", "ProviderName", "ProductDomain", "Application", "Model",
+                    "input", "cached_input", "output", "reasoning"]
+    PRICES = {"input": "0.000002", "cached_input": "0.0000005", "output": "0.000008", "reasoning": "0.000008"}
+
+    def pricing(self, tariffs=None, name="pricing.json"):
+        tariffs = tariffs if tariffs is not None else [
+            {"version": "v1", "effective_from": "2026-10-01", "effective_to": None,
+             "models": [{"provider": "Azure", "model": "m1", "prices": self.PRICES}]}]
+        path = self.dir / name
+        path.write_text(json.dumps({"schema": "TokenPricing/v1", "currency": "USD", "unit": "per_token",
+                                    "tariffs": tariffs}), encoding="utf-8")
+        return path
+
+    def focus_rows(self, input_eff="200.00", output_eff="80.00"):
+        def row(part, eff, qty):
+            return ["2026-10-01", "Azure", "Azure OpenAI", f"aoai/m1/{part}", "Usage", eff, eff, str(qty),
+                    "1k_tokens", "CC-1", "checkout", "prod", "tier-1"]
+        return [node_row("2026-10", "checkout", 100.0), shared_row("2026-10", 10.0),
+                row("input", input_eff, 100000), row("output", output_eff, 10000)]
+
+    def run_tokens(self, usage_rows, focus_rows=None, pricing=None):
+        focus = self.write("focus.csv", FOCUS_HEADER, focus_rows or self.focus_rows())
+        tel = self.write("tel.csv", TELEMETRY_HEADER, [tel_row("2026-10", "checkout")])
+        usage = self.write("usage.csv", self.USAGE_HEADER, usage_rows)
+        return ue.build_report(focus, tel, usage, pricing or self.pricing())
+
+    def usage(self, i="100000000", c="0", o="10000000", r="0"):
+        return ["2026-10-01", "Azure", "checkout", "checkout-assistant", "m1", i, c, o, r]
+
+
+class TestTokenomicsReconciliation(TokenomicsCase):
+    def test_modelled_cost_variance_and_cents(self):
+        # 100M x 2e-6 = 200.00 ; 10M x 8e-6 = 80.00 ; FOCUS = 280.00 -> variance 0
+        row = self.run_tokens([self.usage()])["tokenomics"]["rows"][0]
+        self.assertEqual((row["status"], row["modelled_cents"], row["effective_cents"], row["variance_cents"]),
+                         ("OK", 28000, 28000, 0))
+
+    def test_variance_is_effective_minus_modelled(self):
+        row = self.run_tokens([self.usage()], self.focus_rows("205.50", "80.00"))["tokenomics"]["rows"][0]
+        self.assertEqual(row["variance_cents"], 550)
+        row = self.run_tokens([self.usage()], self.focus_rows("190.00", "80.00"))["tokenomics"]["rows"][0]
+        self.assertEqual(row["variance_cents"], -1000)
+
+    def test_decimal_math_rounds_half_up_once_on_the_total(self):
+        # 1 token x 0.000002 + ... = $0.0000020 -> 0 cents; 2,500 cached x 5e-7 = 0.00125 -> 0 cents;
+        # 1,000,000 cached x 5e-7 = 0.5 -> 50 cents; total rounded once, not per component.
+        row = self.run_tokens([self.usage("0", "10", "0", "0")])["tokenomics"]["rows"][0]
+        self.assertEqual(row["modelled_cents"], 0)
+        parts, total, cents = ue.model_token_cost(
+            {"input": 0, "cached_input": 1_000_003, "output": 0, "reasoning": 0},
+            {k: Decimal(v) for k, v in self.PRICES.items()})
+        self.assertEqual(total, Decimal("0.5000015"))
+        self.assertEqual(cents, 50)
+
+    def test_1k_tokens_conversion_is_not_applied_to_raw_counts(self):
+        # FOCUS quantity is 100,000 "1k_tokens" (= 100M tokens). Raw counts are used as-is.
+        row = self.run_tokens([self.usage("100000", "0", "10000", "0")])["tokenomics"]["rows"][0]
+        self.assertEqual(row["modelled_cents"], 28)  # $0.28, not $280.00
+
+    def test_missing_measurement_gives_no_total_and_no_variance(self):
+        row = self.run_tokens([self.usage(r="")])["tokenomics"]["rows"][0]
+        self.assertEqual(row["status"], ue.ST_INCOMPLETE)
+        self.assertIsNone(row["modelled_cents"])
+        self.assertIsNone(row["variance_cents"])
+        self.assertEqual(row["effective_cents"], 28000)
+
+    def test_confirmed_zero_is_a_real_total(self):
+        row = self.run_tokens([self.usage(r="0")])["tokenomics"]["rows"][0]
+        self.assertEqual(row["status"], "OK")
+        self.assertEqual(row["modelled_cents"], 28000)
+
+    def test_tariff_mismatch_is_explicit(self):
+        late = [{"version": "v2", "effective_from": "2027-01-01", "effective_to": None,
+                 "models": [{"provider": "Azure", "model": "m1", "prices": self.PRICES}]}]
+        row = self.run_tokens([self.usage()], pricing=self.pricing(late))["tokenomics"]["rows"][0]
+        self.assertEqual((row["status"], row["modelled_cents"], row["variance_cents"]), (ue.ST_TARIFF, None, None))
+        other = [{"version": "v1", "effective_from": "2026-10-01", "effective_to": None,
+                  "models": [{"provider": "Azure", "model": "other", "prices": self.PRICES}]}]
+        row = self.run_tokens([self.usage()], pricing=self.pricing(other))["tokenomics"]["rows"][0]
+        self.assertEqual(row["status"], ue.ST_TARIFF)
+
+    def test_tariff_version_is_chosen_by_period(self):
+        tariffs = [
+            {"version": "old", "effective_from": "2026-01-01", "effective_to": "2026-09-30",
+             "models": [{"provider": "Azure", "model": "m1", "prices": dict(self.PRICES, input="0.1")}]},
+            {"version": "new", "effective_from": "2026-10-01", "effective_to": None,
+             "models": [{"provider": "Azure", "model": "m1", "prices": self.PRICES}]}]
+        row = self.run_tokens([self.usage()], pricing=self.pricing(tariffs))["tokenomics"]["rows"][0]
+        self.assertEqual((row["tariff_version"], row["modelled_cents"]), ("new", 28000))
+
+    def test_overlapping_tariffs_raise(self):
+        both = [{"version": f"v{i}", "effective_from": "2026-01-01", "effective_to": None,
+                 "models": [{"provider": "Azure", "model": "m1", "prices": self.PRICES}]} for i in (1, 2)]
+        with self.assertRaises(ValueError):
+            self.run_tokens([self.usage()], pricing=self.pricing(both))
+
+    def test_usage_without_focus_cost_and_focus_without_usage_are_flagged(self):
+        report = self.run_tokens([self.usage()], self.focus_rows()[:2])  # no token rows in FOCUS
+        self.assertEqual(report["tokenomics"]["rows"][0]["status"], ue.ST_NO_FOCUS)
+        report = self.run_tokens([["2026-10-01", "Azure", "checkout", "a", "unrelated", "1", "0", "1", "0"]])
+        statuses = {r["model"]: r["status"] for r in report["tokenomics"]["rows"]}
+        self.assertEqual(statuses["m1"], ue.ST_NO_USAGE)
+
+    def test_bad_usage_files_raise(self):
+        for bad in (self.usage("1.5"), self.usage("-1"), self.usage("nan"), self.usage("inf"), self.usage("true")):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                self.run_tokens([bad])
+        with self.assertRaises(ValueError):
+            self.run_tokens([self.usage(), self.usage()])  # duplicate key
+
+    def test_bad_prices_raise(self):
+        for bad in ("-0.1", "nan", "inf", "abc", True):
+            tariffs = [{"version": "v1", "effective_from": "2026-10-01", "effective_to": None,
+                        "models": [{"provider": "Azure", "model": "m1", "prices": dict(self.PRICES, input=bad)}]}]
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                self.run_tokens([self.usage()], pricing=self.pricing(tariffs))
+
+    def test_kpis_use_disjoint_tokens(self):
+        row = self.run_tokens([self.usage("75", "25", "0", "0")])["tokenomics"]["rows"][0]
+        self.assertEqual(row["cached_input_ratio"], 0.25)
+        row = self.run_tokens([self.usage("0", "0", "5000000", "5000000")])["tokenomics"]["rows"][0]
+        self.assertEqual(row["reasoning_cost_pct"], 0.5)
+        row = self.run_tokens([self.usage("0", "0", "0", "0")])["tokenomics"]["rows"][0]
+        self.assertIsNone(row["cached_input_ratio"])
+        self.assertIsNone(row["reasoning_cost_pct"])
+
+
+class TestTokenomicsDoesNotAffectShowback(TokenomicsCase):
+    def test_totals_identical_with_and_without_token_files(self):
+        with_tokens = self.run_tokens([self.usage()])
+        focus = self.write("focus2.csv", FOCUS_HEADER, self.focus_rows())
+        tel = self.write("tel2.csv", TELEMETRY_HEADER, [tel_row("2026-10", "checkout")])
+        without = ue.build_report(focus, tel)
+        self.assertIsNone(without["tokenomics"])
+        for key in ("by_month", "transitions", "reconciled"):
+            self.assertEqual(with_tokens[key], without[key])
+
+    def test_sample_effective_totals_are_unchanged(self):
+        report = ue.build_report()
+        self.assertEqual([report["by_month"][m]["effective_total"] for m in report["months"]],
+                         [294006, 323399, 372026])
+        self.assertTrue(report["reconciled"])
+
+    def test_no_tokens_flag_and_explicit_none(self):
+        self.assertIsNone(ue.build_report(token_usage_path=None, token_pricing_path=None)["tokenomics"])
+        with self.assertRaises(ValueError):
+            ue.build_report(token_usage_path=ue.DEFAULT_TOKEN_USAGE_PATH, token_pricing_path=None)
+
+    def test_custom_focus_does_not_pick_up_sample_token_files(self):
+        focus = self.write("f.csv", FOCUS_HEADER, [node_row("2026-10", "checkout", 10.0)])
+        tel = self.write("t.csv", TELEMETRY_HEADER, [tel_row("2026-10", "checkout")])
+        self.assertIsNone(ue.build_report(focus, tel)["tokenomics"])
+
+
+class TestSampleTokenomics(unittest.TestCase):
+    def test_sample_reconciliation_story(self):
+        rows = {(r["month"], r["domain"]): r for r in ue.build_report()["tokenomics"]["rows"]}
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(rows[("2026-10", "search-ai")]["variance_cents"], 0)
+        self.assertEqual(rows[("2026-11", "search-ai")]["variance_cents"], 40)
+        self.assertEqual(rows[("2026-12", "checkout")]["variance_cents"], 10)
+        dec = rows[("2026-12", "search-ai")]
+        self.assertEqual((dec["status"], dec["modelled_cents"], dec["variance_cents"]),
+                         (ue.ST_INCOMPLETE, None, None))
+
+    def test_summary_shows_modelled_beside_focus_and_marks_memo(self):
+        md = ue.render_markdown(ue.build_report())
+        self.assertIn("## Token Cost Model vs. FOCUS EffectiveCost", md)
+        self.assertIn("never added to showback", md)
+        self.assertIn("INCOMPLETE_TOKEN_DATA", md)
+
+    def test_summary_without_tokens_has_no_section(self):
+        md = ue.render_markdown(ue.build_report(token_usage_path=None, token_pricing_path=None))
+        self.assertNotIn("Token Cost Model", md)
+
+    def test_csv_artifact_and_cli_agree_with_module(self):
+        with tempfile.TemporaryDirectory() as d:
+            out, csv_path = Path(d) / "s.md", Path(d) / "tok.csv"
+            self.assertEqual(ue.main(["--output", str(out), "--tokenomics-csv", str(csv_path)]), 0)
+            self.assertEqual(out.read_text(encoding="utf-8"), ue.render_markdown(ue.build_report()))
+            with open(csv_path, encoding="utf-8", newline="") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(tuple(rows[0]), ue.TOKENOMICS_CSV_COLUMNS)
+            by = {(r["month"], r["domain"]): r for r in rows}
+            self.assertEqual(by[("2026-11", "search-ai")]["variance_cents"], "40")
+            self.assertEqual(by[("2026-12", "search-ai")]["modelled_cents"], "")
+            self.assertEqual(by[("2026-12", "search-ai")]["variance_cents"], "")
+
+    def test_cli_without_tokenomics_cannot_write_csv(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(ValueError):
+                ue.main(["--output", str(Path(d) / "s.md"), "--no-tokenomics",
+                         "--tokenomics-csv", str(Path(d) / "t.csv")])
+
+
+if __name__ == "__main__":
+    unittest.main()

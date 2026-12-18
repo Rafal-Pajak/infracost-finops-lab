@@ -75,3 +75,16 @@ The shared pool (control plane, ingress, observability) is split in proportion t
 - Reconciliation [OK] 2026-10: dedicated $2,736.96 + allocated shared pool $203.10 = $2,940.06; FOCUS effective total $2,940.06 (billed $3,150.30)
 - Reconciliation [OK] 2026-11: dedicated $3,024.79 + allocated shared pool $209.20 = $3,233.99; FOCUS effective total $3,233.99 (billed $3,445.62)
 - Reconciliation [OK] 2026-12: dedicated $3,503.96 + allocated shared pool $216.30 = $3,720.26; FOCUS effective total $3,720.26 (billed $3,950.12)
+
+## Token Cost Model vs. FOCUS EffectiveCost
+
+Modelled from raw token counts (`token-usage-3m.csv`) x per-token Decimal rates (`token-pricing.json`, tariff 2026-q4-lab-1); sample data, not invoice-verified. **Memo only: modelled cost is shown beside FOCUS and is never added to showback or totals.** Variance = FOCUS EffectiveCost - modelled cost. A model with any unmeasured token type has no total and no variance.
+
+| Month | Domain | Application | Provider / Model | Tariff | Modelled | FOCUS effective | Variance | Cached input | Reasoning cost | Status |
+| :--- | :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| `2026-10` | `checkout` | checkout-assistant | Azure / `gpt-4.1-mini-assistant` | 2026-q4-lab-1 | $432.00 | $432.00 | +$0.00 | 29.0% | 0.0% | `OK` |
+| `2026-10` | `search-ai` | search-assistant | AWS / `claude-haiku-class` | 2026-q4-lab-1 | $412.80 | $412.80 | +$0.00 | 22.2% | 0.0% | `OK` |
+| `2026-11` | `checkout` | checkout-assistant | Azure / `gpt-4.1-mini-assistant` | 2026-q4-lab-1 | $507.00 | $507.00 | +$0.00 | 20.0% | 0.0% | `OK` |
+| `2026-11` | `search-ai` | search-assistant | AWS / `claude-haiku-class` | 2026-q4-lab-1 | $612.80 | $613.20 | +$0.40 | 13.5% | 0.0% | `OK` |
+| `2026-12` | `checkout` | checkout-assistant | Azure / `gpt-4.1-mini-assistant` | 2026-q4-lab-1 | $585.50 | $585.60 | +$0.10 | 20.0% | 0.0% | `OK` |
+| `2026-12` | `search-ai` | search-assistant | AWS / `claude-haiku-class` | 2026-q4-lab-1 | n/a | $849.60 | n/a | n/a | n/a | `INCOMPLETE_TOKEN_DATA` |
