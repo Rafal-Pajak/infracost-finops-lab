@@ -1,0 +1,39 @@
+{
+  "schema": "PolicyManifest/v1",
+  "description": "Required policy sets and their expected inputs. validate_policy_results.py compares evaluated set IDs against this list; a missing required set is an ERROR.",
+  "policy_sets": [
+    {
+      "id": "infracost",
+      "query": "data.infracost",
+      "rego": ["policies/finops_guardrails.rego"],
+      "input": "Infracost breakdown JSON",
+      "contract": "allow_deny_warn",
+      "required": true
+    },
+    {
+      "id": "infracost.ai_k8s",
+      "query": "data.infracost.ai_k8s",
+      "rego": ["policies/ai_k8s_guardrails.rego"],
+      "input": "Infracost breakdown JSON",
+      "contract": "allow_deny_warn",
+      "required": true
+    },
+    {
+      "id": "infracost.pr_diff",
+      "query": "data.infracost.pr_diff",
+      "rego": ["policies/pr_diff_guardrails.rego"],
+      "input": "evaluate_pr_diff.py output JSON",
+      "contract": "allow_deny_warn",
+      "required": true
+    },
+    {
+      "id": "finops.guardrails.v2027",
+      "query": "data.finops.guardrails.v2027",
+      "rego": ["policies/finops_ai_hcl_guardrails.rego"],
+      "input": "Terraform plan JSON (resource_changes[].change.after)",
+      "contract": "prefixed_deny_warn",
+      "required": false,
+      "note": "Reported TEST_ONLY until a trusted plan is generated for the evaluated revision. Pass --require finops.guardrails.v2027 to make a missing plan an ERROR."
+    }
+  ]
+}

@@ -29,6 +29,7 @@ import finops_readonly as ro
 import generate_remediation_pr as gen
 import render_pr_comment as comment
 import unit_economics_report as ue
+import validate_policy_results as vpr
 from finops_core import dollars_to_cents
 
 HCL_RULE = os.getenv("HCL_RULE", "data.finops.guardrails.v2027.deny_ai_without_guardrails")
@@ -143,6 +144,54 @@ class Policy(unittest.TestCase):
         except comment.OpaResultError:
             return
         self.assertNotIn(status, ("ALLOW", "WARN"))
+
+
+class FailClosedDecision(unittest.TestCase):
+    """P5.2: incomplete evidence must never become ALLOW."""
+
+    def test_partial_opa_responses_are_error_in_renderer(self):
+        for partial in ({"allow": False}, {"warn": []}, {"deny": []}):
+            with self.assertRaises(comment.OpaResultError, msg=repr(partial)):
+                comment.opa_status(partial)
+
+    def test_partial_opa_responses_are_error_in_validator(self):
+        manifest = vpr.load_manifest(ROOT / "policies/manifest.json")
+        ok = {"allow": True, "deny": [], "warn": []}
+        for partial in ({"allow": False}, {"warn": []}, {"deny": []}):
+            decision = vpr.build_decision(manifest, {
+                "infracost": ok, "infracost.ai_k8s": ok, "infracost.pr_diff": partial})
+            self.assertEqual(decision["policy_results"]["infracost.pr_diff"], "ERROR", repr(partial))
+            self.assertEqual(decision["verdict"], "ERROR")
+
+    def test_empty_input_cannot_allow_infracost_sets(self):
+        for query in ("data.infracost.allow", "data.infracost.ai_k8s.allow"):
+            self.assertIsNot(evaluate(query, {}), True, query)
+
+    def test_missing_manifest_policy_set_is_error(self):
+        manifest = vpr.load_manifest(ROOT / "policies/manifest.json")
+        ok = {"allow": True, "deny": [], "warn": []}
+        required = [s["id"] for s in manifest["policy_sets"] if s["required"]]
+        self.assertGreaterEqual(len(required), 3)
+        for missing in required:
+            results = {i: ok for i in required if i != missing}
+            decision = vpr.build_decision(manifest, results)
+            self.assertEqual(decision["verdict"], "ERROR", missing)
+            self.assertFalse(decision["evaluation_complete"])
+            self.assertEqual(decision["policy_results"][missing], "ERROR")
+
+    def test_wrong_set_id_does_not_satisfy_manifest(self):
+        manifest = vpr.load_manifest(ROOT / "policies/manifest.json")
+        ok = {"allow": True, "deny": [], "warn": []}
+        results = {"infracost": ok, "infracost.ai_k8s": ok, "infracost.other": ok}
+        self.assertEqual(vpr.build_decision(manifest, results)["verdict"], "ERROR")
+
+    def test_hcl_set_without_plan_is_test_only_not_allow(self):
+        manifest = vpr.load_manifest(ROOT / "policies/manifest.json")
+        ok = {"allow": True, "deny": [], "warn": []}
+        results = {i: ok for i in ("infracost", "infracost.ai_k8s", "infracost.pr_diff")}
+        self.assertEqual(vpr.build_decision(manifest, results)["policy_results"]["finops.guardrails.v2027"], "TEST_ONLY")
+        required = vpr.build_decision(manifest, results, require=["finops.guardrails.v2027"])
+        self.assertEqual(required["verdict"], "ERROR")
 
 
 class Money(unittest.TestCase):

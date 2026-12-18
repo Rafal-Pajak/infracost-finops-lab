@@ -16,7 +16,10 @@ DIFF = {
 
 
 def opa(deny=(), warn=()):
-    return {"result": [{"expressions": [{"value": {"deny": list(deny), "warn": list(warn)}, "text": "x"}]}]}
+    value = {"deny": list(deny), "warn": list(warn)}
+    if not deny:
+        value["allow"] = True  # OPA omits the undefined `allow` when deny is non-empty
+    return {"result": [{"expressions": [{"value": value, "text": "x"}]}]}
 
 
 class StatusTests(unittest.TestCase):
@@ -29,11 +32,22 @@ class StatusTests(unittest.TestCase):
     def test_deny_wins_over_warn(self):
         self.assertEqual(r.opa_status(opa(deny=["d"], warn=["w"]))[0], "DENY")
 
-    def test_absent_sets_are_empty(self):
-        self.assertEqual(r.opa_status({"result": [{"expressions": [{"value": {"allow": True}}]}]})[0], "ALLOW")
+    def test_complete_response_with_empty_sets_is_allow(self):
+        full = {"result": [{"expressions": [{"value": {"allow": True, "deny": [], "warn": []}}]}]}
+        self.assertEqual(r.opa_status(full)[0], "ALLOW")
 
     def test_unwrapped_value(self):
-        self.assertEqual(r.opa_status({"deny": ["d"]})[0], "DENY")
+        self.assertEqual(r.opa_status({"deny": ["d"], "warn": []})[0], "DENY")
+
+    def test_incomplete_responses_are_errors_not_allow(self):
+        for partial in ({"allow": True}, {"allow": False}, {"warn": []}, {"deny": []},
+                        {"deny": [], "warn": []}, {"allow": True, "deny": []},
+                        {"allow": True, "deny": ["d"], "warn": []},
+                        {"allow": False, "deny": [], "warn": []},
+                        {"allow": "yes", "deny": [], "warn": []}):
+            for wrapped in (partial, {"result": [{"expressions": [{"value": partial}]}]}):
+                with self.assertRaises(r.OpaResultError, msg=repr(partial)):
+                    r.opa_status(wrapped)
 
     def test_status_ignores_diff_numbers(self):
         huge = dict(DIFF, delta_monthly=99999.0)

@@ -55,8 +55,25 @@ deny contains msg if {
   )
 }
 
+# Fail-closed input contract: an Infracost breakdown must carry a `projects` array
+# (CLI breakdown) or a `resources` array (CLI v2 flat format).
+# Empty/missing input ({}) is a contract error, never an implicit ALLOW.
+required_input_valid if {
+  is_array(input.projects)
+}
+
+required_input_valid if {
+  is_array(input.resources)
+}
+
+deny contains msg if {
+  not required_input_valid
+  msg := "FINOPS GUARDRAIL: Input is empty or malformed (requires an Infracost breakdown with a 'projects' or 'resources' array); failing closed."
+}
+
 # Rule 3: Logical gate for CI/CD (returns true only when 0 deny violations exist)
 allow if {
+  required_input_valid
   count(deny) == 0
 }
 

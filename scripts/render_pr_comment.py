@@ -44,16 +44,32 @@ def extract_opa_value(opa_result):
 
 
 def _messages(value, key):
-    items = value.get(key, [])  # an empty/undefined set is absent or [] in OPA JSON output
+    """Return the sorted string array ``key``; a missing or mistyped array is a contract error."""
+    if key not in value:
+        raise OpaResultError(f"OPA result is incomplete: required '{key}' array is missing")
+    items = value[key]
     if not isinstance(items, list) or not all(isinstance(m, str) for m in items):
         raise OpaResultError(f"OPA '{key}' must be an array of strings")
     return sorted(items)
 
 
 def opa_status(opa_result):
-    """Return (status, deny_messages, warn_messages); status comes solely from OPA's deny/warn."""
+    """Return (status, deny_messages, warn_messages); status comes solely from OPA's deny/warn.
+
+    A complete response has both ``deny`` and ``warn`` arrays (empty is fine). ``allow`` may be
+    absent only when ``deny`` is non-empty (OPA leaves an undefined rule out). Anything else, e.g.
+    ``{"allow": false}``, ``{"warn": []}`` or ``{"deny": []}``, is an incomplete/contradictory
+    response and raises OpaResultError (reported as ERROR), never ALLOW.
+    """
     value = extract_opa_value(opa_result)
     deny, warn = _messages(value, "deny"), _messages(value, "warn")
+    allow = value.get("allow")
+    if "allow" in value and not isinstance(allow, bool):
+        raise OpaResultError("OPA 'allow' must be a boolean")
+    if deny and allow is True:
+        raise OpaResultError("OPA result is contradictory: allow=true with deny reasons")
+    if not deny and allow is not True:
+        raise OpaResultError("OPA result is incomplete: no deny reason and allow is not true")
     status = "DENY" if deny else "WARN" if warn else "ALLOW"
     return status, deny, warn
 
