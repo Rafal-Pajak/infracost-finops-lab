@@ -19,14 +19,14 @@ REGISTER = """# Register
 
 TF = '''locals {
   common_tags = {
-    Environment = "prod"
+    Environment = "dev"
     Owner       = "platform-team"
     CostCenter  = "CC-4100"
   }
 }
 
 resource "azurerm_linux_virtual_machine" "vm" {
-  name                       = "vm-app-prod-01"
+  name                       = "vm-app-dev-01"
   size                       = "Standard_D4s_v5"
   allow_extension_operations = false
 
@@ -42,7 +42,11 @@ resource "azurerm_key_vault" "kv" {
   purge_protection_enabled = true
   sku_name                 = "standard"
   size                     = "Standard_D4s_v5"
-  tags                     = local.common_tags
+  tags = {
+    Environment = "prod"
+    Owner       = "platform-team"
+    CostCenter  = "CC-4100"
+  }
 }
 '''
 
@@ -222,7 +226,7 @@ class SafetyTests(unittest.TestCase):
 
     def test_repo_azure_main_tf_is_already_remediated(self):
         # OPT-001 is Realised: the real azure/ code must already use the target size.
-        changes = g.plan_changes(g.DEFAULT_TF_DIR, "Standard_D4s_v5", "Standard_B2ls_v2")
+        changes = g.plan_changes(g.DEFAULT_TF_DIR, "Standard_D4s_v5", "Standard_B2ls_v2", "nonprod")
         self.assertEqual(changes, {})
 
 
@@ -294,7 +298,7 @@ class ManagedDiskRemediationTests(unittest.TestCase):
 
     DISK_TF = '''locals {
   common_tags = {
-    Environment = "prod"
+    Environment = "dev"
     Owner       = "platform-team"
     CostCenter  = "CC-4100"
   }
@@ -320,7 +324,11 @@ resource "azurerm_linux_virtual_machine" "vm" {
     storage_account_type = "Premium_LRS"
   }
 
-  tags = local.common_tags
+  tags = {
+    Environment = "prod"
+    Owner       = "platform-team"
+    CostCenter  = "CC-4100"
+  }
 }
 
 resource "azurerm_key_vault" "kv" {
@@ -390,6 +398,117 @@ resource "azurerm_key_vault" "kv" {
         action = g.extract_remediation(g.find_opportunity(opps, "OPT-006"))
         self.assertEqual(action, g.RemediationAction("disk_sku", "Premium_LRS", "StandardSSD_LRS"))
         self.assertEqual(g.plan_action_changes(g.DEFAULT_TF_DIR, action), {})
+
+
+
+class ScopeSafetyTests(unittest.TestCase):
+    """P5.1: environment must be proven, and the target must be unambiguous."""
+
+    ROW = ("| **OPT-001** | Azure (`{scope}`) | Rightsize VMs from `Standard_D4s_v5` to `Standard_B2ls_v2` {extra}"
+           "| `$1` | `$12` | Low | Low | **Approved** | x |\n")
+
+    @staticmethod
+    def locals_(env):
+        return f'locals {{\n  common_tags = {{\n    Environment = "{env}"\n    Owner = "t"\n    CostCenter = "C"\n  }}\n}}\n\n'
+
+    @staticmethod
+    def vm(name, tags="  tags = local.common_tags\n"):
+        return (f'resource "azurerm_linux_virtual_machine" "{name}" {{\n  name = "{name}"\n'
+                f'  size = "Standard_D4s_v5"\n{tags}}}\n\n')
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = Path(self._tmp.name)
+        self.register = self.dir / "register.md"
+        self.tf_dir = self.dir / "tf"
+        self.tf_dir.mkdir()
+        self.tf = self.tf_dir / "main.tf"
+
+    def go(self, tf_text, scope="dev-app", extra="for dev ", *flags):
+        self.register.write_text(self.ROW.format(scope=scope, extra=extra), encoding="utf-8")
+        self.tf.write_text(tf_text, encoding="utf-8")
+        self.before = tf_text
+        return run(["--opportunity-id", "OPT-001", "--register", str(self.register),
+                    "--tf-dir", str(self.tf_dir), *flags])
+
+    # --- negative ---
+    def test_missing_environment_is_blocked_without_patch(self):
+        patch = self.dir / "x.patch"
+        code, out, err = self.go(self.locals_("dev") + self.vm("a"), "app", "", "--apply",
+                                 "--output-patch", str(patch))
+        self.assertEqual(code, 1)
+        self.assertIn("BLOCKED", err)
+        self.assertNotIn("+++", out)
+        self.assertFalse(patch.exists())
+        self.assertEqual(self.tf.read_text(encoding="utf-8"), self.before)
+
+    def test_plan_action_changes_requires_environment(self):
+        self.tf.write_text(self.locals_("dev") + self.vm("a"), encoding="utf-8")
+        action = g.RemediationAction("vm_size", "Standard_D4s_v5", "Standard_B2ls_v2")
+        with self.assertRaises(g.RemediationError):
+            g.plan_action_changes(self.tf_dir, action)
+
+    def test_dev_opportunity_never_modifies_prod_via_common_tags(self):
+        text = self.locals_("prod") + self.vm("vm_app_prod_01")
+        code, out, _ = self.go(text, "dev-app", "for dev ", "--apply")
+        self.assertEqual(code, 0)
+        self.assertIn("Nothing to change", out)
+        self.assertEqual(self.tf.read_text(encoding="utf-8"), text)
+
+    def test_unprovable_environment_is_blocked(self):
+        for text in (self.vm("a", tags=""), self.locals_("dev") + self.vm("a", tags="  tags = var.tags\n")):
+            code, _, err = self.go(text, "dev-app", "for dev ", "--apply")
+            self.assertEqual(code, 1, text)
+            self.assertIn("BLOCKED", err)
+            self.assertEqual(self.tf.read_text(encoding="utf-8"), text)
+
+    def test_conflicting_common_tags_definitions_are_unprovable(self):
+        text = self.locals_("dev") + self.locals_("prod") + self.vm("a")
+        code, _, err = self.go(text, "dev-app", "for dev ", "--apply")
+        self.assertEqual(code, 1)
+        self.assertIn("BLOCKED", err)
+
+    def test_ambiguous_dev_targets_fail(self):
+        text = self.locals_("dev") + self.vm("a") + self.vm("b")
+        code, _, err = self.go(text, "dev-app", "for dev ", "--apply")
+        self.assertEqual(code, 1)
+        self.assertIn("AMBIGUOUS_TARGET", err)
+        self.assertEqual(self.tf.read_text(encoding="utf-8"), text)
+        with self.assertRaises(g.AmbiguousTargetError):
+            g.plan_changes(self.tf_dir, "Standard_D4s_v5", "Standard_B2ls_v2", "nonprod")
+
+    def test_ambiguity_across_files_fails(self):
+        (self.tf_dir / "other.tf").write_text(self.vm("b"), encoding="utf-8")
+        code, _, err = self.go(self.locals_("dev") + self.vm("a"), "dev-app", "for dev ", "--apply")
+        self.assertEqual(code, 1)
+        self.assertIn("AMBIGUOUS_TARGET", err)
+
+    # --- positive ---
+    def test_single_dev_resolved_through_common_tags_is_rewritten(self):
+        code, out, _ = self.go(self.locals_("dev") + self.vm("a"), "dev-app", "for dev ", "--apply")
+        self.assertEqual(code, 0)
+        new = self.tf.read_text(encoding="utf-8")
+        self.assertIn('size = "Standard_B2ls_v2"', new)
+        self.assertNotIn("Standard_D4s_v5", new)
+
+    def test_explicit_target_address_resolves_ambiguity(self):
+        text = self.locals_("dev") + self.vm("a") + self.vm("b")
+        code, _, _ = self.go(text, "dev-app", "for dev ", "--apply",
+                             "--target-address", "azurerm_linux_virtual_machine.b")
+        self.assertEqual(code, 0)
+        new = self.tf.read_text(encoding="utf-8")
+        self.assertEqual(new.count("Standard_B2ls_v2"), 1)
+        self.assertEqual(new.count("Standard_D4s_v5"), 1)
+        self.assertLess(new.index("Standard_D4s_v5"), new.index("Standard_B2ls_v2"))
+
+    def test_only_dev_resource_changes_when_prod_shares_sku(self):
+        prod = self.vm("p", tags='  tags = { Environment = "prod" }\n')
+        code, _, _ = self.go(self.locals_("dev") + self.vm("d") + prod, "dev-app", "for dev ", "--apply")
+        self.assertEqual(code, 0)
+        new = self.tf.read_text(encoding="utf-8")
+        self.assertIn(prod, new)
+        self.assertEqual(new.count("Standard_B2ls_v2"), 1)
 
 
 if __name__ == "__main__":
