@@ -101,23 +101,74 @@ jobs:
 
           cat /tmp/pr-diff-summary.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Evaluate PR Diff Guardrails & Render Sticky Comment
-        if: github.event_name == 'pull_request'
+      - name: Evaluate Each OPA Policy Set Once
+        # One evaluation per policy set; no blocking here. Runs even when earlier steps failed: a
+        # missing or malformed result for a manifest-required set becomes an ERROR in the decision.
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/policy
+          ev() { # <out> <input> <rego> <query>; leave no file behind on failure
+            if [ -s "$2" ] && opa eval --format json -i "$2" -d "$3" "$4" > "/tmp/policy/$1.tmp" 2>/dev/null; then
+              mv "/tmp/policy/$1.tmp" "/tmp/policy/$1"
+            else
+              rm -f "/tmp/policy/$1.tmp" "/tmp/policy/$1"
+            fi
+          }
+          ev infracost.json /tmp/infracost-proposed.json policies/finops_guardrails.rego data.infracost
+          ev ai_k8s.json /tmp/infracost-proposed.json policies/ai_k8s_guardrails.rego data.infracost.ai_k8s
+          ev pr_diff.json /tmp/pr-diff-eval.json policies/pr_diff_guardrails.rego data.infracost.pr_diff
+          # finops.guardrails.v2027 needs a trusted Terraform plan JSON for this revision. None is
+          # generated yet, so it is reported TEST_ONLY. When a plan step exists, write it to
+          # /tmp/tfplan.json and add `--require finops.guardrails.v2027` to make a missing plan ERROR.
+          if [ -s /tmp/tfplan.json ]; then
+            ev hcl.json /tmp/tfplan.json policies/finops_ai_hcl_guardrails.rego data.finops.guardrails.v2027
+          fi
+
+      - name: Unified Policy Decision & Evidence
+        # Never fails the job itself: policy-evidence.json is always written, and the final
+        # "Enforce Policy Decision" step turns its verdict into the exit code.
+        if: always()
+        env:
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -uo pipefail
+          args=(--result "infracost=/tmp/policy/infracost.json" --result "infracost.ai_k8s=/tmp/policy/ai_k8s.json"
+                --result "infracost.pr_diff=/tmp/policy/pr_diff.json"
+                --input "infracost=/tmp/infracost-proposed.json" --input "infracost.ai_k8s=/tmp/infracost-proposed.json"
+                --input "infracost.pr_diff=/tmp/pr-diff-eval.json")
+          if [ -s /tmp/tfplan.json ]; then
+            args+=(--result "finops.guardrails.v2027=/tmp/policy/hcl.json" --input "finops.guardrails.v2027=/tmp/tfplan.json")
+          fi
+
+          python3 scripts/validate_policy_results.py "${args[@]}" \
+            --repository "${REPOSITORY}" --pr-number "${PR_NUMBER}" \
+            --commit-sha "${COMMIT_SHA}" --head-sha "${COMMIT_SHA}" --base-sha "${BASE_SHA}" \
+            --workflow-run-id "${RUN_ID}" --run-attempt "${RUN_ATTEMPT}" \
+            --opa-version "$(opa version 2>/dev/null | awk '/^Version:/{print $2}')" \
+            --output-json /tmp/policy-evidence.json --output-md /tmp/policy-summary.md \
+            || echo "::notice title=FinOps Policy Decision::validator exited $? (the Enforce Policy Decision step applies the verdict)"
+          cat /tmp/policy-summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Render Sticky PR Comment from Policy Evidence
+        id: render
+        # Renders on DENY/ERROR too. Evidence is the verdict source; cost numbers come only from a
+        # verified --diff-json. Missing or unverifiable input renders UNAVAILABLE and exits 1.
+        if: always() && github.event_name == 'pull_request'
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          # Full result (deny + warn); no --fail so the comment is always produced before enforcement.
-          opa eval --format json -i /tmp/pr-diff-eval.json -d policies/pr_diff_guardrails.rego "data.infracost.pr_diff" > /tmp/pr-diff-opa-result.json
-
           python3 scripts/render_pr_comment.py \
+            --evidence-json /tmp/policy-evidence.json \
             --diff-json /tmp/pr-diff-eval.json \
-            --opa-json /tmp/pr-diff-opa-result.json \
             --output-md /tmp/pr-diff-comment.md \
             --run-url "${RUN_URL}"
-
-          jq -r '.result[0].expressions[0].value.warn // [] | .[]' /tmp/pr-diff-opa-result.json | while IFS= read -r w; do echo "::warning title=FinOps PR Diff Soft Guardrail::$w"; done
-          jq -r '.result[0].expressions[0].value.deny // [] | .[]' /tmp/pr-diff-opa-result.json | while IFS= read -r d; do echo "::error title=FinOps PR Diff Guardrail::$d"; done
 
       - name: Upload PR Comment Artifact
         if: always() && github.event_name == 'pull_request'
@@ -137,73 +188,6 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
-      - name: Enforce PR Diff Guardrails
-        if: github.event_name == 'pull_request'
-        run: |
-          set -euo pipefail
-          if [ "$(jq '.result[0].expressions[0].value.deny // [] | length' /tmp/pr-diff-opa-result.json)" -gt 0 ]; then
-            echo "::error title=FinOps PR Diff Gate::Blocked by PR diff guardrails (see PR comment / Job Summary)."
-            exit 1
-          fi
-
-      - name: Enforce PR Diff Guardrails (non-PR events)
-        if: github.event_name != 'pull_request'
-        run: |
-          opa eval --fail -i /tmp/pr-diff-eval.json -d policies/pr_diff_guardrails.rego "data.infracost.pr_diff.allow" > /dev/null
-
-      - name: Run Project OPA Guardrails
-        run: |
-          set -euo pipefail
-          opa eval --format raw -i /tmp/infracost-proposed.json -d policies/finops_guardrails.rego "data.infracost.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=FinOps Soft Guardrail::$w"; done
-          opa eval --format pretty -i /tmp/infracost-proposed.json -d policies/finops_guardrails.rego "data.infracost.deny"
-          opa eval --fail -i /tmp/infracost-proposed.json -d policies/finops_guardrails.rego "data.infracost.allow" > /dev/null
-
-          opa eval --format raw -i /tmp/infracost-proposed.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.warn[_]" | while IFS= read -r w; do [ -n "$w" ] && echo "::warning title=AI/K8s Soft Guardrail::$w"; done
-          opa eval --format pretty -i /tmp/infracost-proposed.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.deny"
-          opa eval --fail -i /tmp/infracost-proposed.json -d policies/ai_k8s_guardrails.rego "data.infracost.ai_k8s.allow" > /dev/null
-
-      - name: Unified Policy Decision & Evidence
-        # Runs even when earlier steps failed so policy-evidence.json always exists. A missing or
-        # malformed result for a manifest-required set is an ERROR (see policies/manifest.json).
-        if: always()
-        env:
-          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          set -uo pipefail
-          mkdir -p /tmp/policy
-          ev() { # <out> <input> <rego> <query>; leave no file behind on failure
-            if [ -s "$2" ] && opa eval --format json -i "$2" -d "$3" "$4" > "/tmp/policy/$1.tmp" 2>/dev/null; then
-              mv "/tmp/policy/$1.tmp" "/tmp/policy/$1"
-            else
-              rm -f "/tmp/policy/$1.tmp" "/tmp/policy/$1"
-            fi
-          }
-          ev infracost.json /tmp/infracost-proposed.json policies/finops_guardrails.rego data.infracost
-          ev ai_k8s.json /tmp/infracost-proposed.json policies/ai_k8s_guardrails.rego data.infracost.ai_k8s
-          ev pr_diff.json /tmp/pr-diff-eval.json policies/pr_diff_guardrails.rego data.infracost.pr_diff
-
-          args=(--result "infracost=/tmp/policy/infracost.json" --result "infracost.ai_k8s=/tmp/policy/ai_k8s.json"
-                --result "infracost.pr_diff=/tmp/policy/pr_diff.json"
-                --input "infracost=/tmp/infracost-proposed.json" --input "infracost.ai_k8s=/tmp/infracost-proposed.json"
-                --input "infracost.pr_diff=/tmp/pr-diff-eval.json")
-          # finops.guardrails.v2027 needs a trusted Terraform plan JSON for this revision. None is
-          # generated yet, so it is reported TEST_ONLY. When a plan step exists, write it to
-          # /tmp/tfplan.json and add `--require finops.guardrails.v2027` to make a missing plan ERROR.
-          if [ -s /tmp/tfplan.json ]; then
-            ev hcl.json /tmp/tfplan.json policies/finops_ai_hcl_guardrails.rego data.finops.guardrails.v2027
-            args+=(--result "finops.guardrails.v2027=/tmp/policy/hcl.json" --input "finops.guardrails.v2027=/tmp/tfplan.json")
-          fi
-
-          python3 scripts/validate_policy_results.py "${args[@]}" \
-            --commit-sha "${COMMIT_SHA}" --base-sha "${BASE_SHA}" --workflow-run-id "${RUN_ID}" \
-            --opa-version "$(opa version 2>/dev/null | awk '/^Version:/{print $2}')" \
-            --output-json /tmp/policy-evidence.json --output-md /tmp/policy-summary.md
-          status=$?
-          cat /tmp/policy-summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-          exit $status
-
       - name: Upload Policy Decision Evidence
         # Minimized evidence (IDs, hashes, sanitized violations); never the raw plan or inputs.
         if: always()
@@ -213,6 +197,32 @@ jobs:
           path: /tmp/policy-evidence.json
           retention-days: 30
           if-no-files-found: warn
+
+      - name: Enforce Policy Decision
+        # Last step by design, after evidence and comment are published. Blocks unless the evidence
+        # verdict is ALLOW or WARN (OPA ALLOW is not an overall CI pass; unit, Checkov and audit gates
+        # are separate steps). Also blocks if the PR comment could not be rendered from verified input.
+        if: always()
+        env:
+          RENDER_OUTCOME: ${{ steps.render.outcome }}
+        run: |
+          set -uo pipefail
+          verdict="$(jq -r '.verdict // empty' /tmp/policy-evidence.json 2>/dev/null || true)"
+          if [ -z "${verdict}" ]; then
+            echo "::error title=FinOps Policy Gate::Policy evidence is missing or unreadable; failing closed."
+            exit 1
+          fi
+          case "${verdict}" in
+            ALLOW|WARN) ;;
+            *)
+              echo "::error title=FinOps Policy Gate::Policy verdict ${verdict}; blocked (see PR comment / Job Summary)."
+              exit 1 ;;
+          esac
+          if [ "${RENDER_OUTCOME:-}" = "failure" ]; then
+            echo "::error title=FinOps Policy Gate::PR comment could not be rendered from verified evidence; failing closed."
+            exit 1
+          fi
+          echo "::notice title=FinOps Policy Gate::Policy verdict ${verdict}."
 
   publish-pr-comment:
     needs: [finops-and-security]
