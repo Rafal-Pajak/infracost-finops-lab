@@ -179,3 +179,19 @@ test_project_at_200_01_denies_without_warn if {
   count(infracost.deny) == 1 with input as inp
   count(infracost.warn) == 0 with input as inp
 }
+
+# ---------------------------------------------------------------------------
+# P5.2 fail-closed input contract
+# ---------------------------------------------------------------------------
+
+test_empty_input_not_allowed if {
+  not infracost.allow with input as {}
+}
+
+test_empty_input_denied_with_reason if {
+  count(infracost.deny) == 1 with input as {}
+}
+
+test_non_array_projects_not_allowed if {
+  not infracost.allow with input as {"projects": "x"}
+}

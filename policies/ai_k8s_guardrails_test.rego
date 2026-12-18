@@ -171,3 +171,16 @@ test_only_the_offending_resource_is_reported if {
 test_empty_input_allowed if {
 	ai_k8s.allow with input as {"projects": []}
 }
+
+# P5.2 fail-closed input contract
+test_missing_input_not_allowed if {
+	not ai_k8s.allow with input as {}
+}
+
+test_missing_input_denied_with_reason if {
+	count(ai_k8s.deny) == 1 with input as {}
+}
+
+test_non_array_projects_not_allowed if {
+	not ai_k8s.allow with input as {"projects": {}}
+}

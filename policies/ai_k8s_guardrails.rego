@@ -107,7 +107,19 @@ warn contains msg if {
 	)
 }
 
+# Fail-closed input contract: an Infracost breakdown must carry a `projects` array.
+# Empty/missing input ({}) is a contract error, never an implicit ALLOW.
+required_input_valid if {
+	is_array(input.projects)
+}
+
+deny contains msg if {
+	not required_input_valid
+	msg := "AI/K8S GUARDRAIL: Input is empty or malformed (requires an Infracost breakdown with a 'projects' array); failing closed."
+}
+
 # Rule 4: logical gate for CI/CD (true only when there are 0 deny violations)
 allow if {
+	required_input_valid
 	count(deny) == 0
 }
