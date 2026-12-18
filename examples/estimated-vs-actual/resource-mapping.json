@@ -1,0 +1,119 @@
+{
+  "schema": "EstimateActualMapping/v1",
+  "period": "2026-10",
+  "commit_sha": "0000000000000000000000000000000000000000",
+  "deployment_id": "deploy-sample-0001",
+  "note": "Explicit 1:1 mapping. No fuzzy or name-based matching.",
+  "resources": [
+    {
+      "address": "aws_instance.web",
+      "resource_id": "i-0web0000000000001",
+      "owner": "app-team",
+      "modelled_components": [
+        "compute"
+      ],
+      "sub_account_id": "111111111111",
+      "environment": "prod"
+    },
+    {
+      "address": "aws_db_instance.main",
+      "resource_id": "db-main-0001",
+      "owner": "data-team",
+      "modelled_components": [
+        "database"
+      ],
+      "sub_account_id": "111111111111",
+      "environment": "prod"
+    },
+    {
+      "address": "aws_nat_gateway.egress",
+      "resource_id": "nat-0egress000001",
+      "owner": "platform-team",
+      "modelled_components": [
+        "nat-hours"
+      ],
+      "sub_account_id": "111111111111",
+      "environment": "prod"
+    },
+    {
+      "address": "aws_bedrockagent_agent.assistant",
+      "resource_id": "agent-assistant-0001",
+      "owner": "ai-team",
+      "modelled_components": [
+        "inference"
+      ],
+      "sub_account_id": "111111111111",
+      "environment": "prod"
+    },
+    {
+      "address": "aws_instance.batch",
+      "resource_id": "i-0batch000000001",
+      "owner": "batch-team",
+      "modelled_components": [
+        "compute"
+      ],
+      "sub_account_id": "111111111111",
+      "environment": "prod"
+    },
+    {
+      "address": "aws_instance.exact",
+      "resource_id": "i-0exact000000001",
+      "owner": "app-team",
+      "modelled_components": [
+        "compute"
+      ],
+      "sub_account_id": "111111111111",
+      "environment": "prod"
+    },
+    {
+      "address": "aws_s3_bucket.new",
+      "resource_id": "s3-new-bucket-0001",
+      "owner": "data-team",
+      "modelled_components": [
+        "storage"
+      ],
+      "sub_account_id": "111111111111",
+      "environment": "prod"
+    },
+    {
+      "address": "aws_lambda_function.partial",
+      "resource_id": "fn-partial-0001",
+      "owner": "app-team",
+      "modelled_components": [
+        "compute"
+      ],
+      "sub_account_id": "111111111111",
+      "environment": "prod"
+    },
+    {
+      "address": "aws_instance.unpriced",
+      "resource_id": "i-0unpriced0000001",
+      "owner": "app-team",
+      "modelled_components": [
+        "compute"
+      ],
+      "sub_account_id": "111111111111",
+      "environment": "prod"
+    },
+    {
+      "address": "azurerm_storage_account.files",
+      "resource_id": "stfiles0001",
+      "owner": "platform-team",
+      "modelled_components": [
+        "storage"
+      ],
+      "sub_account_id": "sub-azure-0001",
+      "environment": "prod"
+    },
+    {
+      "address": "azurerm_linux_virtual_machine.eu",
+      "resource_id": "vm-eu-0001",
+      "owner": "eu-team",
+      "modelled_components": [
+        "compute"
+      ],
+      "sub_account_id": "sub-azure-0001",
+      "environment": "prod"
+    }
+  ]
+}
