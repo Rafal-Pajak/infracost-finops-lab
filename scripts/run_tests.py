@@ -17,6 +17,7 @@ TEST_DIRS = (
     ROOT / "finops_core",
     ROOT / "examples" / "azure-multisite-finops",
     ROOT / "examples" / "ai-k8s-unit-economics",
+    ROOT / "examples" / "ai-budget-simulation",
     ROOT / "scripts",
 )
 PATTERN = "test_*.py"

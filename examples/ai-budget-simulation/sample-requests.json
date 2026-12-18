@@ -1,0 +1,187 @@
+{
+  "schema": "AiBudgetRequests/v1",
+  "illustrative": true,
+  "period": "2026-12",
+  "events": [
+    {
+      "event": "reserve",
+      "request_id": "s-001",
+      "application": "search-assistant",
+      "t": 10,
+      "est_input_tokens": 1000000,
+      "max_output_tokens": 200000,
+      "note": "normal: ~6% projected"
+    },
+    {
+      "event": "settle",
+      "request_id": "s-001",
+      "t": 11,
+      "actual_input_tokens": 1000000,
+      "actual_output_tokens": 100000
+    },
+    {
+      "event": "reserve",
+      "request_id": "s-002",
+      "application": "search-assistant",
+      "t": 20,
+      "est_input_tokens": 10000000,
+      "max_output_tokens": 2000000,
+      "note": "large normal request"
+    },
+    {
+      "event": "settle",
+      "request_id": "s-002",
+      "t": 21,
+      "actual_input_tokens": 10000000,
+      "actual_output_tokens": 1000000
+    },
+    {
+      "event": "reserve",
+      "request_id": "s-003",
+      "application": "search-assistant",
+      "t": 30,
+      "est_input_tokens": 5000000,
+      "max_output_tokens": 1000000,
+      "note": "crosses 70%: warning"
+    },
+    {
+      "event": "settle",
+      "request_id": "s-003",
+      "t": 31,
+      "actual_input_tokens": 5000000,
+      "actual_output_tokens": 800000
+    },
+    {
+      "event": "reserve",
+      "request_id": "s-004",
+      "application": "search-assistant",
+      "t": 40,
+      "est_input_tokens": 3000000,
+      "max_output_tokens": 200000,
+      "note": "crosses 85%: optimization recommendation"
+    },
+    {
+      "event": "settle",
+      "request_id": "s-004",
+      "t": 41,
+      "actual_input_tokens": 3000000,
+      "actual_output_tokens": 100000
+    },
+    {
+      "event": "reserve",
+      "request_id": "s-005",
+      "application": "search-assistant",
+      "t": 50,
+      "est_input_tokens": 2000000,
+      "max_output_tokens": 200000,
+      "note": "crosses 95%: re-priced on approved fallback"
+    },
+    {
+      "event": "settle",
+      "request_id": "s-005",
+      "t": 51,
+      "actual_input_tokens": 2000000,
+      "actual_output_tokens": 150000
+    },
+    {
+      "event": "reserve",
+      "request_id": "c-001",
+      "application": "checkout-assistant",
+      "t": 100,
+      "est_input_tokens": 10000000,
+      "max_output_tokens": 2000000,
+      "note": "normal"
+    },
+    {
+      "event": "settle",
+      "request_id": "c-001",
+      "t": 101,
+      "actual_input_tokens": 8000000,
+      "actual_output_tokens": 1000000
+    },
+    {
+      "event": "reserve",
+      "request_id": "c-002",
+      "application": "checkout-assistant",
+      "t": 200,
+      "est_input_tokens": 10000000,
+      "max_output_tokens": 2000000,
+      "note": "concurrent pair: first one holds a reservation"
+    },
+    {
+      "event": "reserve",
+      "request_id": "c-003",
+      "application": "checkout-assistant",
+      "t": 200,
+      "est_input_tokens": 10000000,
+      "max_output_tokens": 2000000,
+      "note": "concurrent pair: competes for the remaining funds and is denied"
+    },
+    {
+      "event": "reserve",
+      "request_id": "c-002",
+      "application": "checkout-assistant",
+      "t": 201,
+      "est_input_tokens": 10000000,
+      "max_output_tokens": 2000000,
+      "note": "client retry with the same request_id: idempotent replay"
+    },
+    {
+      "event": "cancel",
+      "request_id": "c-002",
+      "t": 202,
+      "note": "cancellation releases the reservation"
+    },
+    {
+      "event": "reserve",
+      "request_id": "c-003b",
+      "application": "checkout-assistant",
+      "t": 203,
+      "est_input_tokens": 10000000,
+      "max_output_tokens": 2000000,
+      "note": "re-submitted after the release: admitted"
+    },
+    {
+      "event": "settle",
+      "request_id": "c-003b",
+      "t": 204,
+      "actual_input_tokens": 10000000,
+      "actual_output_tokens": 2000000
+    },
+    {
+      "event": "reserve",
+      "request_id": "c-004",
+      "application": "checkout-assistant",
+      "t": 300,
+      "est_input_tokens": 10000000,
+      "max_output_tokens": 1200000,
+      "note": "97% projected but this application disallows fallback"
+    },
+    {
+      "event": "reserve",
+      "request_id": "c-005",
+      "application": "checkout-assistant",
+      "t": 301,
+      "est_input_tokens": 100000,
+      "max_output_tokens": 10000,
+      "requested_model": "small-model",
+      "note": "asks for a model this application has not approved: refused"
+    },
+    {
+      "event": "settle",
+      "request_id": "c-004",
+      "t": 302,
+      "actual_input_tokens": 10000000,
+      "actual_output_tokens": 1000000
+    },
+    {
+      "event": "reserve",
+      "request_id": "c-006",
+      "application": "checkout-assistant",
+      "t": 303,
+      "est_input_tokens": 1000000,
+      "max_output_tokens": 200000,
+      "note": "exactly 100% projected: denied"
+    }
+  ]
+}
