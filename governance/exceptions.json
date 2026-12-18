@@ -1,0 +1,16 @@
+{
+  "schema": "PolicyExceptions/v1",
+  "exceptions": [
+    {
+      "exception_id": "EXC-2026-001",
+      "policy_id": "FINOPS-HCL-01",
+      "resource": "aws_ebs_volume.legacy_data",
+      "environment": "prod",
+      "owner": "application-team",
+      "approved_by": "finops-approver",
+      "expires_at": "2027-03-31T23:59:59Z",
+      "justification": "Temporary migration dependency: volume stays on gp2 until the application cutover.",
+      "ticket": "CHG-12345"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "schema": "ControlCatalog/v1",
+  "controls": [
+    {"policy_id": "FINOPS-HCL-01", "description": "Implicit gp2 EBS volume; set type = \"gp3\" explicitly.", "controls": ["FinOps price-performance"], "waivable": true},
+    {"policy_id": "FINOPS-HCL-02", "description": "EC2 root_block_device defaults to gp2; set volume_type = \"gp3\".", "controls": ["FinOps price-performance"], "waivable": true},
+    {"policy_id": "FINOPS-LIFECYCLE-01", "description": "Previous-generation EC2 instance family.", "controls": ["DORA ICT currency", "FinOps efficiency"], "waivable": true},
+    {"policy_id": "FINOPS-LIFECYCLE-02", "description": "RDS PostgreSQL version subject to Extended Support surcharges.", "controls": ["DORA ICT currency", "NIS2 patching"], "waivable": true},
+    {"policy_id": "FINOPS-AI-01", "description": "AI resource missing ai-budget-tier / ai-caching-enabled tags (unthrottled token spend).", "controls": ["AI budget guardrail"], "waivable": false},
+    {"policy_id": "INPUT-VALIDATION", "description": "Required policy input is missing or malformed.", "controls": ["Fail-closed evaluation"], "waivable": false},
+    {"policy_id": "ENV-SCOPE", "description": "Target environment is missing, unrecognized or cannot be proven safe.", "controls": ["Scope safety"], "waivable": false},
+    {"policy_id": "EVAL-COMPLETENESS", "description": "A required policy set was not (fully) evaluated.", "controls": ["Evaluation completeness"], "waivable": false}
+  ]
+}

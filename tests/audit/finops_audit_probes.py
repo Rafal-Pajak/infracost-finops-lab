@@ -194,6 +194,32 @@ class FailClosedDecision(unittest.TestCase):
         self.assertEqual(required["verdict"], "ERROR")
 
 
+class Exceptions(unittest.TestCase):
+    """P5.3: the checked-in registry through the real OPA module with a fixed clock."""
+
+    def decide(self, now, violations, approvers=("finops-approver",), complete=True):
+        gov = ROOT / "governance"
+        payload = {"now": now, "evaluation_complete": complete, "violations": violations,
+                   "registry": json.loads((gov / "exceptions.json").read_text()),
+                   "catalog": json.loads((gov / "control-catalog.json").read_text()),
+                   "approvers": list(approvers)}
+        return evaluate("data.governance.exceptions.status", payload)
+
+    VIOLATION = {"policy_id": "FINOPS-HCL-01", "resource": "aws_ebs_volume.legacy_data", "environment": "prod"}
+
+    def test_scoped_exception_allows_only_its_scope(self):
+        self.assertEqual(self.decide("2027-01-15T00:00:00Z", [self.VIOLATION]), "ALLOW")
+        other = dict(self.VIOLATION, resource="aws_ebs_volume.other")
+        self.assertEqual(self.decide("2027-01-15T00:00:00Z", [other]), "DENY")
+
+    def test_expired_or_unapproved_exception_denies(self):
+        self.assertEqual(self.decide("2027-03-31T23:59:59Z", [self.VIOLATION]), "DENY")
+        self.assertEqual(self.decide("2027-01-15T00:00:00Z", [self.VIOLATION], approvers=()), "DENY")
+
+    def test_incomplete_evaluation_is_error_despite_exception(self):
+        self.assertEqual(self.decide("2027-01-15T00:00:00Z", [self.VIOLATION], complete=False), "ERROR")
+
+
 class Money(unittest.TestCase):
     def test_rounding_matches_canonical_contract(self):
         values = ("0.005", "1.005", "-1.005")
