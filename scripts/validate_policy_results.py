@@ -17,7 +17,9 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,6 +27,7 @@ DEFAULT_MANIFEST = ROOT / "policies" / "manifest.json"
 SCHEMA = "PolicyDecision/v1"
 PRECEDENCE = ("ALLOW", "WARN", "DENY", "ERROR")  # ascending severity
 MAX_REASON = 300
+_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 _RULE_ID = re.compile(r"\[([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)\]")
 _RESOURCE = re.compile(r"'([A-Za-z0-9_]+(?:\.[A-Za-z0-9_\-\[\]\"]+)+)'")
@@ -53,6 +56,21 @@ def sha256_file(path):
         return hashlib.sha256(Path(path).read_bytes()).hexdigest()
     except OSError:
         return None
+
+
+def git_head_sha(root=ROOT):
+    """Commit that was actually evaluated (``git rev-parse HEAD``); ``unavailable`` if unknown."""
+    try:
+        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True,
+                             timeout=30, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable"
+    sha = out.stdout.strip()
+    return sha if _SHA.fullmatch(sha) else "unavailable"
+
+
+def utc_now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def load_manifest(path):
@@ -128,8 +146,12 @@ def _violation(set_id, message, status):
 
 
 def build_decision(manifest, results, *, require=(), commit_sha="", base_sha="", workflow_run_id="",
-                   opa_version="", input_hashes=None, rule_hashes=None):
-    """``results`` maps set id -> parsed OPA JSON, or an ``Exception`` if it could not be loaded."""
+                   opa_version="", input_hashes=None, rule_hashes=None, provenance=None):
+    """``results`` maps set id -> parsed OPA JSON, or an ``Exception`` if it could not be loaded.
+
+    ``provenance`` may hold any of PROVENANCE_FIELDS; missing keys are recorded as empty strings.
+    """
+    prov = provenance or {}
     specs = {s["id"]: s for s in manifest["policy_sets"]}
     required = {i for i, s in specs.items() if s["required"]} | set(require)
     unknown_required = set(require) - set(specs)
@@ -169,8 +191,14 @@ def build_decision(manifest, results, *, require=(), commit_sha="", base_sha="",
     return {
         "schema": SCHEMA,
         "commit_sha": commit_sha,
+        "head_sha": str(prov.get("head_sha") or commit_sha),
         "base_sha": base_sha,
+        "evaluated_sha": str(prov.get("evaluated_sha") or "unavailable"),
+        "repository": str(prov.get("repository") or ""),
+        "pr_number": str(prov.get("pr_number") or ""),
         "workflow_run_id": workflow_run_id,
+        "run_attempt": str(prov.get("run_attempt") or ""),
+        "evaluated_at_utc": str(prov.get("evaluated_at_utc") or ""),
         "evaluation_complete": not errors and not missing_ids,
         "policies_expected": len(expected_ids),
         "policies_evaluated": len(evaluated_ids),
@@ -226,8 +254,12 @@ def build_parser():
     p.add_argument("--input", action="append", default=[], metavar="ID=PATH", help="input file to hash (never copied)")
     p.add_argument("--require", action="append", default=[], metavar="ID", help="treat this set as required")
     p.add_argument("--commit-sha", default="")
+    p.add_argument("--head-sha", default="", help="PR head commit (github.event.pull_request.head.sha)")
     p.add_argument("--base-sha", default="")
+    p.add_argument("--repository", default="", help="owner/name of the repository under test")
+    p.add_argument("--pr-number", default="")
     p.add_argument("--workflow-run-id", default="")
+    p.add_argument("--run-attempt", default="")
     p.add_argument("--opa-version", default="")
     p.add_argument("--output-json", type=Path, required=True)
     p.add_argument("--output-md", type=Path)
@@ -250,9 +282,13 @@ def main(argv=None):
     rule_hashes = {rel: sha256_file(base / rel) or "unavailable"
                    for s in manifest["policy_sets"] for rel in s.get("rego", [])}
     rule_hashes["policies/manifest.json"] = sha256_file(args.manifest) or "unavailable"
+    provenance = {"repository": args.repository, "pr_number": args.pr_number, "head_sha": args.head_sha,
+                  "evaluated_sha": git_head_sha(), "run_attempt": args.run_attempt,
+                  "evaluated_at_utc": utc_now()}
     decision = build_decision(manifest, results, require=args.require, commit_sha=args.commit_sha,
                               base_sha=args.base_sha, workflow_run_id=args.workflow_run_id,
-                              opa_version=args.opa_version, input_hashes=inputs, rule_hashes=rule_hashes)
+                              opa_version=args.opa_version, input_hashes=inputs, rule_hashes=rule_hashes,
+                              provenance=provenance)
     args.output_json.write_text(json.dumps(decision, indent=2) + "\n", encoding="utf-8")
     markdown = render_markdown(decision)
     if args.output_md:

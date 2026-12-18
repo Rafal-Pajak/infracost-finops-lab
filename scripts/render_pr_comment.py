@@ -1,77 +1,132 @@
 #!/usr/bin/env python3
-"""Render the sticky PR comment (Markdown) for the PR Cost Diff Gate (stdlib only).
+"""Render the sticky PR comment (Markdown) from PolicyDecision/v1 evidence (stdlib only).
 
-Inputs: the diff payload from ``evaluate_pr_diff.py`` and the ``opa eval`` JSON result for
-``data.infracost.pr_diff``. The ALLOW / WARN / DENY status is derived *only* from the ``deny`` and
-``warn`` arrays returned by OPA; no cost thresholds are evaluated here.
+``--evidence-json`` (output of ``validate_policy_results.py``) is the single source of truth for the
+verdict, errors, violations and policy coverage. ``--diff-json`` (output of ``evaluate_pr_diff.py``)
+may only supply cost delta numbers, and only after its SHA-256 matches
+``input_sha256["infracost.pr_diff"]`` recorded in the evidence.
+
+When the evidence is missing or invalid, or the diff cannot be verified, the comment says the decision
+is UNAVAILABLE and the exit code is 1 (fail closed). An OPA ALLOW is never presented as an overall CI pass.
 """
 import argparse
+import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
-from evaluate_pr_diff import render_markdown
+from evaluate_pr_diff import render_markdown as render_cost_summary
+from validate_policy_results import evaluate_set
 
 MARKER = "<!-- finops-pr-diff-bot -->"
 MAX_COMMENT_CHARS = 60000  # GitHub's hard limit is 65536
-_STATUS_ICON = {"ALLOW": "✅", "WARN": "⚠️", "DENY": "⛔"}
-_SUMMARY_HEADING = "## PR FinOps Cost Diff Summary"
+SCHEMA = "PolicyDecision/v1"
+PR_DIFF_INPUT = "infracost.pr_diff"
+VERDICTS = ("ALLOW", "WARN", "DENY", "ERROR")
+_ICON = {"ALLOW": "✅", "WARN": "⚠️", "DENY": "⛔", "ERROR": "❌", "UNAVAILABLE": "❌"}
+_VERDICT_TEXT = {
+    "ALLOW": "No blocking violations in the evaluated OPA policy sets. "
+             "This is **not** an overall CI pass: unit tests, Checkov and audit probes are separate gates.",
+    "WARN": "No blocking violations, but warnings were raised. "
+            "This is **not** an overall CI pass: unit tests, Checkov and audit probes are separate gates.",
+    "DENY": "**This PR is blocked by the FinOps policy gate.**",
+    "ERROR": "**Policy evaluation failed, so this PR is blocked.** Known violations are still listed below.",
+}
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+class EvidenceError(ValueError):
+    """Evidence or diff is missing, invalid, or does not match what the evidence recorded."""
 
 
 class OpaResultError(ValueError):
-    """The OPA result is missing or does not have the expected shape."""
-
-
-def extract_opa_value(opa_result):
-    """Return the ``data.infracost.pr_diff`` object from raw ``opa eval --format json`` output.
-
-    Also accepts an already-unwrapped object such as ``{"deny": [...], "warn": [...]}``.
-    """
-    if not isinstance(opa_result, dict):
-        raise OpaResultError("OPA result must be a JSON object")
-    if "result" in opa_result:
-        try:
-            value = opa_result["result"][0]["expressions"][0]["value"]
-        except (IndexError, KeyError, TypeError) as exc:
-            raise OpaResultError("OPA result has no evaluated expression value (undefined query?)") from exc
-    else:
-        value = opa_result
-    if not isinstance(value, dict):
-        raise OpaResultError("OPA expression value must be an object with 'deny' and 'warn'")
-    if not any(k in value for k in ("allow", "deny", "warn")):
-        raise OpaResultError("OPA result has none of 'allow', 'deny' or 'warn'; refusing to assume ALLOW")
-    return value
-
-
-def _messages(value, key):
-    """Return the sorted string array ``key``; a missing or mistyped array is a contract error."""
-    if key not in value:
-        raise OpaResultError(f"OPA result is incomplete: required '{key}' array is missing")
-    items = value[key]
-    if not isinstance(items, list) or not all(isinstance(m, str) for m in items):
-        raise OpaResultError(f"OPA '{key}' must be an array of strings")
-    return sorted(items)
+    """A single raw OPA result is missing or does not have the expected shape."""
 
 
 def opa_status(opa_result):
-    """Return (status, deny_messages, warn_messages); status comes solely from OPA's deny/warn.
+    """Classify one raw ``opa eval`` deny/warn result as (status, deny, warn).
 
-    A complete response has both ``deny`` and ``warn`` arrays (empty is fine). ``allow`` may be
-    absent only when ``deny`` is non-empty (OPA leaves an undefined rule out). Anything else, e.g.
-    ``{"allow": false}``, ``{"warn": []}`` or ``{"deny": []}``, is an incomplete/contradictory
-    response and raises OpaResultError (reported as ERROR), never ALLOW.
+    Delegates to the validator so there is one implementation of the OPA contract. The renderer's
+    verdict itself comes only from the PolicyDecision/v1 evidence.
     """
-    value = extract_opa_value(opa_result)
-    deny, warn = _messages(value, "deny"), _messages(value, "warn")
-    allow = value.get("allow")
-    if "allow" in value and not isinstance(allow, bool):
-        raise OpaResultError("OPA 'allow' must be a boolean")
-    if deny and allow is True:
-        raise OpaResultError("OPA result is contradictory: allow=true with deny reasons")
-    if not deny and allow is not True:
-        raise OpaResultError("OPA result is incomplete: no deny reason and allow is not true")
-    status = "DENY" if deny else "WARN" if warn else "ALLOW"
-    return status, deny, warn
+    try:
+        return evaluate_set({"id": "opa-result", "contract": "allow_deny_warn"}, opa_result)
+    except ValueError as exc:
+        raise OpaResultError(str(exc)) from exc
+
+
+def _str_list(value):
+    return isinstance(value, list) and all(isinstance(m, str) for m in value)
+
+
+def validate_evidence(ev):
+    """Reject anything that is not a complete, internally consistent PolicyDecision/v1 object."""
+    if not isinstance(ev, dict) or ev.get("schema") != SCHEMA:
+        raise EvidenceError(f"policy evidence is not {SCHEMA}")
+    verdict = ev.get("verdict")
+    if verdict not in VERDICTS:
+        raise EvidenceError(f"policy evidence has unknown verdict {verdict!r}")
+    policy_results = ev.get("policy_results")
+    if not isinstance(policy_results, dict) or not policy_results or not all(
+            isinstance(v, str) for v in policy_results.values()):
+        raise EvidenceError("policy evidence has no valid policy_results")
+    violations = ev.get("violations")
+    if not isinstance(violations, list) or not all(
+            isinstance(v, dict) and all(isinstance(v.get(k), str) for k in ("rule_id", "severity", "reason"))
+            for v in violations):
+        raise EvidenceError("policy evidence has invalid violations")
+    if not _str_list(ev.get("errors")):
+        raise EvidenceError("policy evidence has invalid errors")
+    if not isinstance(ev.get("evaluation_complete"), bool):
+        raise EvidenceError("policy evidence has invalid evaluation_complete")
+    for key in ("policies_expected", "policies_evaluated"):
+        if not isinstance(ev.get(key), int) or isinstance(ev.get(key), bool):
+            raise EvidenceError(f"policy evidence has invalid {key}")
+    if not isinstance(ev.get("input_sha256"), dict):
+        raise EvidenceError("policy evidence has no input_sha256 map")
+    complete, errors = ev["evaluation_complete"], ev["errors"]
+    if verdict in ("ALLOW", "WARN") and (errors or not complete):
+        raise EvidenceError(f"verdict {verdict} contradicts errors or incomplete coverage")
+    if verdict == "ALLOW" and violations:
+        raise EvidenceError("verdict ALLOW contradicts recorded violations")
+    if verdict == "WARN" and any(v["severity"] == "HIGH" for v in violations):
+        raise EvidenceError("verdict WARN contradicts HIGH-severity violations")
+    if verdict == "ERROR" and not errors:
+        raise EvidenceError("verdict ERROR without any recorded error")
+    return ev
+
+
+def load_evidence(path):
+    try:
+        raw = Path(path).read_bytes()
+    except OSError as exc:
+        raise EvidenceError(f"policy evidence unreadable ({exc.strerror or type(exc).__name__})") from exc
+    try:
+        ev = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise EvidenceError("policy evidence is not valid JSON") from exc
+    return validate_evidence(ev)
+
+
+def load_verified_diff(path, evidence):
+    """Return the parsed PR diff only if its bytes hash to the value the evidence recorded."""
+    try:
+        raw = Path(path).read_bytes()
+    except OSError as exc:
+        raise EvidenceError(f"PR diff unreadable ({exc.strerror or type(exc).__name__})") from exc
+    expected = evidence["input_sha256"].get(PR_DIFF_INPUT)
+    if not isinstance(expected, str) or not _SHA256.fullmatch(expected):
+        raise EvidenceError(f"evidence records no SHA-256 for {PR_DIFF_INPUT}; cost numbers cannot be verified")
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise EvidenceError(f"PR diff SHA-256 does not match evidence input_sha256[{PR_DIFF_INPUT}]")
+    try:
+        diff = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise EvidenceError("PR diff is not valid JSON") from exc
+    if not isinstance(diff, dict):
+        raise EvidenceError("PR diff JSON must be an object")
+    return diff
 
 
 # Display-only attribution bands. Verdicts are NEVER derived from these; they only explain which
@@ -133,36 +188,70 @@ def render_attribution(diff):
         for c in excluded:
             lines.append(f"| `{c['project']}` | `{c['resource']}` | `{_status(c)}` | "
                          f"`{c['delta_monthly']:+,.2f}` | `{c['delta_monthly'] * 12:+,.2f} USD/yr` |")
-    lines += ["", "_Attribution only; the verdict above comes solely from OPA._", ""]
+    lines += ["", "_Attribution only; the verdict above comes solely from the policy evidence._", ""]
     return lines
 
 
 def _bullet(message):
-    return "- " + " ".join(message.split())
+    return "- " + " ".join(str(message).split())
 
 
-def render_comment(diff, opa_result, run_url=None):
-    status, deny, warn = opa_status(opa_result)
-    lines = [MARKER, f"## {_STATUS_ICON[status]} FinOps PR Cost Diff Gate: {status}", ""]
-    if status == "DENY":
-        lines.append("**This PR is blocked by the FinOps guardrails.**")
-    elif status == "WARN":
-        lines.append("**This PR passes the gate, but with warnings.**")
-    else:
-        lines.append("**All FinOps PR diff guardrails passed.**")
+def _provenance_line(ev):
+    return (f"_Evidence: head `{ev.get('head_sha') or 'unknown'}`, evaluated `{ev.get('evaluated_sha') or 'unknown'}`, "
+            f"run `{ev.get('workflow_run_id') or 'unknown'}` (attempt {ev.get('run_attempt') or 'unknown'}), "
+            f"evaluated at {ev.get('evaluated_at_utc') or 'unknown'}._")
+
+
+def render_comment(evidence, diff=None, run_url=None):
+    """Comment for validated evidence. ``diff`` must already be verified with ``load_verified_diff``."""
+    verdict = evidence["verdict"]
+    lines = [MARKER, f"## {_ICON[verdict]} FinOps Policy Decision: {verdict}", "", _VERDICT_TEXT[verdict], "",
+             _provenance_line(evidence), ""]
+
+    policy_results = evidence["policy_results"]
+    complete = evidence["evaluation_complete"]
+    lines += ["### Policy coverage", "",
+              f"Required policy sets evaluated: {evidence['policies_evaluated']}/{evidence['policies_expected']}"
+              f" ({'complete' if complete else 'INCOMPLETE'})", "",
+              "| Policy set | Result |", "| :--- | :--- |"]
+    lines += [f"| `{k}` | {v} |" for k, v in sorted(policy_results.items())]
+    if "TEST_ONLY" in policy_results.values():
+        lines += ["", "_TEST_ONLY sets were not evaluated against this revision (no trusted input)._"]
     lines.append("")
-    if deny:
-        lines += ["### Blocking reasons (deny)", ""] + [_bullet(m) for m in deny] + [""]
-    if warn:
-        lines += ["### Warnings", ""] + [_bullet(m) for m in warn] + [""]
+    if evidence["errors"]:
+        lines += ["### Errors", ""] + [_bullet(e) for e in evidence["errors"]] + [""]
+    if evidence["violations"]:
+        lines += ["### Violations", ""]
+        for v in evidence["violations"]:
+            resource = f" `{v['resource']}`" if v.get("resource") else ""
+            lines.append(_bullet(f"[{v['severity']}] `{v['rule_id']}`{resource} {v['reason']}"))
+        lines.append("")
 
-    summary = render_markdown(diff)
-    if summary.startswith(_SUMMARY_HEADING):
-        summary = summary[len(_SUMMARY_HEADING):].lstrip("\n")
-    lines += render_attribution(diff)
-    lines += ["### Cost summary", "", summary.rstrip("\n"), ""]
+    if diff is not None:
+        lines += render_attribution(diff)
+        summary = render_cost_summary(diff)
+        heading = "## PR FinOps Cost Diff Summary"
+        if summary.startswith(heading):
+            summary = summary[len(heading):].lstrip("\n")
+        lines += ["### Cost summary", "", summary.rstrip("\n"), ""]
+    else:
+        lines += ["### Cost delta", "", "Not shown: no verified PR diff was supplied.", ""]
     if run_url:
         lines += [f"[Workflow run]({run_url})", ""]
+    return _finish(lines)
+
+
+def render_unavailable(reason, run_url=None):
+    """Fail-closed comment used when the evidence or the diff cannot be trusted."""
+    lines = [MARKER, f"## {_ICON['UNAVAILABLE']} FinOps Policy Decision: UNAVAILABLE", "",
+             "**Decision unavailable: the policy evidence is missing or invalid, so this PR is blocked (fail closed).**",
+             "", _bullet(reason), ""]
+    if run_url:
+        lines += [f"[Workflow run]({run_url})", ""]
+    return _finish(lines)
+
+
+def _finish(lines):
     body = "\n".join(lines)
     if len(body) > MAX_COMMENT_CHARS:
         body = body[:MAX_COMMENT_CHARS].rstrip() + "\n\n_…comment truncated; see the workflow Job Summary for the full report._\n"
@@ -170,9 +259,11 @@ def render_comment(diff, opa_result, run_url=None):
 
 
 def build_parser():
-    p = argparse.ArgumentParser(description="Render the sticky PR cost diff comment.")
-    p.add_argument("--diff-json", type=Path, required=True, help="Output JSON of evaluate_pr_diff.py")
-    p.add_argument("--opa-json", type=Path, required=True, help="`opa eval --format json` result")
+    p = argparse.ArgumentParser(description="Render the sticky PR policy decision comment.")
+    p.add_argument("--evidence-json", type=Path, required=True,
+                   help="PolicyDecision/v1 output of validate_policy_results.py (verdict source of truth)")
+    p.add_argument("--diff-json", type=Path,
+                   help="Output of evaluate_pr_diff.py; used for cost numbers only if its SHA-256 is verified")
     p.add_argument("--output-md", type=Path, required=True, help="Comment Markdown output path")
     p.add_argument("--run-url", help="Optional link to the workflow run")
     return p
@@ -181,16 +272,19 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
-        diff = json.loads(args.diff_json.read_text(encoding="utf-8"))
-        opa_result = json.loads(args.opa_json.read_text(encoding="utf-8"))
-        if not isinstance(diff, dict):
-            raise ValueError("diff JSON must be an object")
-        comment = render_comment(diff, opa_result, args.run_url)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+        evidence = load_evidence(args.evidence_json)
+        diff = load_verified_diff(args.diff_json, evidence) if args.diff_json else None
+        body = render_comment(evidence, diff, args.run_url)
+        code = 0
+    except EvidenceError as exc:
         print(f"error: {exc}", file=sys.stderr)
-        return 1
-    args.output_md.write_text(comment, encoding="utf-8")
-    return 0
+        body, code = render_unavailable(str(exc), args.run_url), 1
+    except (KeyError, TypeError, ValueError) as exc:
+        reason = f"cost diff could not be rendered ({type(exc).__name__})"
+        print(f"error: {reason}", file=sys.stderr)
+        body, code = render_unavailable(reason, args.run_url), 1
+    args.output_md.write_text(body, encoding="utf-8")
+    return code
 
 
 if __name__ == "__main__":

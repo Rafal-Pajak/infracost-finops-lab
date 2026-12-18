@@ -181,6 +181,95 @@ class RedactionTests(unittest.TestCase):
             self.assertEqual(len(data["input_sha256"]["finops.guardrails.v2027"]), 64)
 
 
+VM_MESSAGE = ("FINOPS GUARDRAIL (CI): Resource 'azurerm_linux_virtual_machine.vm' in project 'app' "
+              "costs $90/mo, exceeding the $80/mo limit.")  # real text from finops_guardrails.rego Rule 1B
+
+
+class ProvenanceTests(unittest.TestCase):
+    PROV = {"repository": "owner/repo", "pr_number": "7", "head_sha": "a" * 40,
+            "run_attempt": "2", "evaluated_at_utc": "2026-12-18T10:00:00Z"}
+
+    def test_provenance_fields_recorded(self):
+        d = decide(results(), commit_sha="abc", base_sha="def", workflow_run_id="42",
+                   provenance=dict(self.PROV, evaluated_sha="b" * 40))
+        self.assertEqual(d["repository"], "owner/repo")
+        self.assertEqual(d["pr_number"], "7")
+        self.assertEqual(d["head_sha"], "a" * 40)
+        self.assertEqual(d["evaluated_sha"], "b" * 40)
+        self.assertEqual(d["run_attempt"], "2")
+        self.assertEqual(d["evaluated_at_utc"], "2026-12-18T10:00:00Z")
+        self.assertEqual((d["base_sha"], d["workflow_run_id"], d["commit_sha"]), ("def", "42", "abc"))
+
+    def test_missing_provenance_is_empty_not_invented(self):
+        d = decide(results())
+        for key in ("repository", "pr_number", "head_sha", "evaluated_sha", "run_attempt", "evaluated_at_utc"):
+            self.assertIn(key, d)
+        self.assertEqual(d["evaluated_sha"], "unavailable")
+        self.assertEqual(d["repository"], "")
+
+    def test_git_head_sha_is_unavailable_outside_a_repository(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(v.git_head_sha(Path(d)), "unavailable")
+
+    def test_git_head_sha_matches_rev_parse_in_this_checkout(self):
+        import re
+        import subprocess
+        expected = subprocess.run(["git", "rev-parse", "HEAD"], cwd=v.ROOT, capture_output=True, text=True).stdout.strip()
+        if not re.fullmatch(r"[0-9a-f]{40}", expected):
+            self.skipTest("not a git checkout")
+        self.assertEqual(v.git_head_sha(v.ROOT), expected)
+
+    def test_cli_writes_provenance_to_evidence(self):
+        import re
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            files = {k: d / f"{k}.json" for k in ("infracost", "infracost.ai_k8s", "infracost.pr_diff")}
+            for p in files.values():
+                p.write_text(json.dumps(ok()))
+            out = d / "ev.json"
+            argv = [a for k, p in files.items() for a in ("--result", f"{k}={p}")]
+            argv += ["--repository", "owner/repo", "--pr-number", "7", "--head-sha", "c" * 40,
+                     "--run-attempt", "3", "--output-json", str(out)]
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(v.main(argv), 0)
+            data = json.loads(out.read_text())
+        self.assertEqual((data["repository"], data["pr_number"], data["head_sha"], data["run_attempt"]),
+                         ("owner/repo", "7", "c" * 40, "3"))
+        self.assertTrue(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", data["evaluated_at_utc"]))
+        self.assertEqual(data["evaluated_sha"], v.git_head_sha())
+
+
+class VmAbsoluteLimitTests(unittest.TestCase):
+    """VM 85 -> 90 USD/mo: PR delta is +5 (allowed by pr_diff), but the $80/mo absolute limit denies it."""
+
+    def test_vm_85_to_90_is_deny_in_unified_validator(self):
+        d = decide(results(infracost=ok(deny=[VM_MESSAGE])))
+        self.assertEqual(d["verdict"], "DENY")
+        self.assertEqual(d["policy_results"], {"finops.guardrails.v2027": "TEST_ONLY", "infracost": "DENY",
+                                               "infracost.ai_k8s": "ALLOW", "infracost.pr_diff": "ALLOW"})
+        self.assertEqual(d["violations"][0]["resource"], "azurerm_linux_virtual_machine.vm")
+        self.assertIn("$80/mo limit", d["violations"][0]["reason"])
+
+    def test_vm_85_to_90_exit_code_1_through_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            files = {"infracost": ok(deny=[VM_MESSAGE]), "infracost.ai_k8s": ok(), "infracost.pr_diff": ok()}
+            argv = []
+            for k, val in files.items():
+                p = tmp / f"{k}.json"
+                p.write_text(json.dumps(val))
+                argv += ["--result", f"{k}={p}"]
+            out = tmp / "ev.json"
+            with redirect_stdout(io.StringIO()):
+                code = v.main([*argv, "--output-json", str(out)])
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(out.read_text())["verdict"], "DENY")
+
+    def test_vm_at_80_is_not_deny(self):
+        d = decide(results(infracost=ok(warn=["FINOPS WARNING (CI): approaching the $80/mo limit."])))
+        self.assertEqual(d["verdict"], "WARN")
+
+
 class CliTests(unittest.TestCase):
     def run_cli(self, files, *extra):
         with tempfile.TemporaryDirectory() as d:
