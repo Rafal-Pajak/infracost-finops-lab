@@ -1,0 +1,35 @@
+{
+  "schema": "AiBudgetPolicy/v1",
+  "illustrative": true,
+  "note": "Demonstration thresholds, prices and budgets only. Not vendor prices, not a production policy.",
+  "currency": "USD",
+  "thresholds_pct": {"warning": 70, "optimization": 85, "fallback": 95, "exhausted": 100},
+  "on_exhausted": "deny",
+  "models": {
+    "large-model": {"input_per_token": "0.000003", "output_per_token": "0.000015"},
+    "mid-model": {"input_per_token": "0.000001", "output_per_token": "0.000005"},
+    "small-model": {"input_per_token": "0.0000002", "output_per_token": "0.000001"}
+  },
+  "inference_profiles": {
+    "premium-chat": {"primary_model": "large-model", "approved_fallback_models": ["mid-model", "small-model"]},
+    "standard-chat": {"primary_model": "mid-model", "approved_fallback_models": ["small-model"]}
+  },
+  "applications": {
+    "search-assistant": {
+      "budget": "100.00",
+      "inference_profile": "premium-chat",
+      "allow_fallback": true,
+      "allowed_fallback_models": ["mid-model"],
+      "rate_limit": {"max_requests": 10, "window_seconds": 60},
+      "cost_allocation": {"cost_center": "CC-5200", "product_domain": "search-ai"}
+    },
+    "checkout-assistant": {
+      "budget": "50.00",
+      "inference_profile": "standard-chat",
+      "allow_fallback": false,
+      "allowed_fallback_models": [],
+      "rate_limit": {"max_requests": 10, "window_seconds": 60},
+      "cost_allocation": {"cost_center": "CC-5100", "product_domain": "checkout"}
+    }
+  }
+}
