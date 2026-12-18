@@ -1,0 +1,17 @@
+x_LineItemId,BillingPeriodStart,BillingPeriodEnd,BillingCurrency,ProviderName,ServiceName,SubAccountId,ResourceId,ChargeCategory,x_CostComponent,PricingCategory,CommitmentDiscountId,ListCost,BilledCost,EffectiveCost,x_Environment
+L0001,2026-10-01,2026-11-01,USD,AWS,Amazon EC2,111111111111,i-0web0000000000001,Usage,compute,Standard,,151.00,151.00,151.00,prod
+L0001,2026-10-01,2026-11-01,USD,AWS,Amazon EC2,111111111111,i-0web0000000000001,Usage,compute,Standard,,151.00,151.00,151.00,prod
+L0002,2026-10-01,2026-11-01,USD,AWS,Amazon RDS,111111111111,db-main-0001,Usage,database,Standard,,245.00,245.00,245.00,prod
+L0003,2026-10-01,2026-11-01,USD,AWS,Amazon VPC,111111111111,nat-0egress000001,Usage,nat-hours,Standard,,45.00,45.00,45.00,prod
+L0004,2026-10-01,2026-11-01,USD,AWS,Amazon VPC,111111111111,nat-0egress000001,Usage,data-processing,Standard,,135.00,135.00,135.00,prod
+L0005,2026-10-01,2026-11-01,USD,AWS,Amazon Bedrock,111111111111,agent-assistant-0001,Usage,inference,Standard,,520.00,520.00,520.00,prod
+L0006,2026-10-01,2026-11-01,USD,AWS,Amazon EC2,111111111111,i-0batch000000001,Usage,compute,Committed,sp-0001,200.00,140.00,140.00,prod
+L0007,2026-10-01,2026-11-01,USD,AWS,Amazon EC2,111111111111,i-0exact000000001,Usage,compute,Standard,,75.00,75.00,75.00,prod
+L0008,2026-10-01,2026-11-01,USD,AWS,Amazon S3,111111111111,s3-new-bucket-0001,Usage,storage,Standard,,12.00,12.00,12.00,prod
+L0009,2026-10-16,2026-11-01,USD,AWS,AWS Lambda,111111111111,fn-partial-0001,Usage,compute,Standard,,31.00,31.00,31.00,prod
+L0010,2026-10-01,2026-11-01,USD,AWS,Amazon EC2,111111111111,i-0unpriced0000001,Usage,compute,Standard,,20.00,20.00,20.00,prod
+L0011,2026-10-01,2026-11-01,USD,AWS,Amazon EC2,111111111111,i-0unmapped0000001,Usage,compute,Standard,,33.00,33.00,33.00,prod
+L0012,2026-10-01,2026-11-01,USD,AWS,Amazon EC2,111111111111,i-0web0000000000001,Tax,tax,Standard,,7.00,7.00,7.00,prod
+L0013,2026-10-01,2026-11-01,USD,Azure,Azure Files,sub-azure-0001,stfiles0001,Usage,storage,Standard,,115.00,115.00,115.00,prod
+L0014,2026-10-01,2026-11-01,EUR,Azure,Virtual Machines,sub-azure-0001,vm-eu-0001,Usage,compute,Standard,,92.00,92.00,92.00,prod
+L0015,2026-10-01,2026-11-01,USD,AWS,Amazon EC2,111111111111,i-0exact000000001,Usage,compute,Standard,,9.00,9.00,9.00,dev

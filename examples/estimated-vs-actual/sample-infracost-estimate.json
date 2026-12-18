@@ -1,0 +1,120 @@
+{
+  "version": "0.2",
+  "currency": "USD",
+  "note": "Illustrative sample, not a real Infracost run or invoice.",
+  "projects": [
+    {
+      "name": "prod-aws",
+      "breakdown": {
+        "resources": [
+          {
+            "name": "aws_instance.web",
+            "resourceType": "aws_instance",
+            "metadata": {
+              "filename": "aws/main.tf"
+            },
+            "monthlyCost": "150.00"
+          },
+          {
+            "name": "aws_db_instance.main",
+            "resourceType": "aws_db_instance",
+            "metadata": {
+              "filename": "aws/main.tf"
+            },
+            "monthlyCost": "240.00"
+          },
+          {
+            "name": "aws_nat_gateway.egress",
+            "resourceType": "aws_nat_gateway",
+            "metadata": {
+              "filename": "aws/network.tf"
+            },
+            "monthlyCost": "80.00"
+          },
+          {
+            "name": "aws_bedrockagent_agent.assistant",
+            "resourceType": "aws_bedrockagent_agent",
+            "metadata": {
+              "filename": "aws/ai.tf"
+            },
+            "monthlyCost": "300.00"
+          },
+          {
+            "name": "aws_instance.batch",
+            "resourceType": "aws_instance",
+            "metadata": {
+              "filename": "aws/batch.tf"
+            },
+            "monthlyCost": "200.00"
+          },
+          {
+            "name": "aws_instance.exact",
+            "resourceType": "aws_instance",
+            "metadata": {
+              "filename": "aws/main.tf"
+            },
+            "monthlyCost": "75.00"
+          },
+          {
+            "name": "aws_instance.legacy",
+            "resourceType": "aws_instance",
+            "metadata": {
+              "filename": "aws/legacy.tf"
+            },
+            "monthlyCost": "50.00"
+          },
+          {
+            "name": "aws_s3_bucket.new",
+            "resourceType": "aws_s3_bucket",
+            "metadata": {
+              "filename": "aws/storage.tf"
+            },
+            "monthlyCost": "0.00"
+          },
+          {
+            "name": "aws_lambda_function.partial",
+            "resourceType": "aws_lambda_function",
+            "metadata": {
+              "filename": "aws/functions.tf"
+            },
+            "monthlyCost": "60.00"
+          },
+          {
+            "name": "aws_instance.unpriced",
+            "resourceType": "aws_instance",
+            "metadata": {
+              "filename": "aws/unpriced.tf"
+            },
+            "monthlyCost": null
+          }
+        ],
+        "totalMonthlyCost": "1155.00"
+      }
+    },
+    {
+      "name": "prod-azure",
+      "breakdown": {
+        "resources": [
+          {
+            "name": "azurerm_storage_account.files",
+            "resourceType": "azurerm_storage_account",
+            "metadata": {
+              "filename": "azure/files.tf"
+            },
+            "monthlyCost": "120.00"
+          },
+          {
+            "name": "azurerm_linux_virtual_machine.eu",
+            "resourceType": "azurerm_linux_virtual_machine",
+            "metadata": {
+              "filename": "azure/eu.tf"
+            },
+            "monthlyCost": "100.00"
+          }
+        ],
+        "totalMonthlyCost": "220.00"
+      }
+    }
+  ],
+  "totalMonthlyCost": "1375.00"
+}

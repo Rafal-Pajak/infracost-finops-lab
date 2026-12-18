@@ -18,6 +18,7 @@ TEST_DIRS = (
     ROOT / "examples" / "azure-multisite-finops",
     ROOT / "examples" / "ai-k8s-unit-economics",
     ROOT / "examples" / "ai-budget-simulation",
+    ROOT / "examples" / "estimated-vs-actual",
     ROOT / "scripts",
 )
 PATTERN = "test_*.py"
