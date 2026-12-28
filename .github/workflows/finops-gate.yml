@@ -37,7 +37,7 @@ jobs:
         run: python3 scripts/check_markdown_links.py
 
       - name: Run Checkov (Security & FinOps Tagging)
-        uses: bridgecrewio/checkov-action@172e92467db810283fc976574dcdd08a704bc432 # v12
+        uses: bridgecrewio/checkov-action@13f0728da4f4b0f911cd01a766dd929ba15d6604 # v12
         with:
           directory: .
           external_checks_dirs: custom_checks
